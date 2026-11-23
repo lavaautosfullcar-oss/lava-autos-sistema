@@ -309,7 +309,14 @@ td{padding:8px 10px;border-top:1px solid var(--border);font-size:12px;vertical-a
           </div>
           <div class="cierre-row" style="margin-top:6px"><span style="color:var(--muted)">− Ya está en la cuenta (QR)</span><span style="font-weight:700;color:#C4B5FD;font-family:'Georgia',serif" id="dc-qr-cuenta">$0</span></div>
           <div class="cierre-row" style="border-bottom:none"><span style="font-weight:700">= Efectivo que deja el día <span style="font-size:10px;color:var(--muted)">(sin contar la base de caja)</span></span><span style="font-size:18px;font-weight:800;color:#6EE7B7;font-family:'Georgia',serif" id="dc-efectivo-dia">$0</span></div>
-          <div class="cierre-row" id="dc-prop-row" style="display:none;border-bottom:none"><span style="color:var(--muted);font-size:12px">🎁 Propinas (no son nuestras) <span id="dc-prop-nota" style="font-size:10px"></span></span><span style="font-weight:700;color:#FCD34D;font-family:'Georgia',serif" id="dc-prop-val">$0</span></div>
+          <div id="dc-prop-box" style="display:none;margin-top:10px;border-top:1px dashed var(--gold-b);padding-top:8px">
+            <div style="font-size:12px;font-weight:700;color:#FCD34D;margin-bottom:4px">🎁 Propinas del día <span style="font-weight:400;color:var(--muted);font-size:10px">(entran por QR y salen en efectivo para el lavador)</span></div>
+            <div class="cierre-row"><span style="color:var(--muted)">+ Entraron por QR (a la cuenta)</span><span style="font-weight:700;color:#C4B5FD;font-family:'Georgia',serif" id="dc-p-qr">$0</span></div>
+            <div class="cierre-row"><span style="color:var(--muted)">− Salieron en efectivo (entregadas)</span><span style="font-weight:700;color:#FCA5A5;font-family:'Georgia',serif" id="dc-p-ef">$0</span></div>
+            <div class="cierre-row"><span style="font-weight:700">📲 Total en cuenta (QR) con propinas</span><span style="font-weight:800;color:#C4B5FD;font-family:'Georgia',serif" id="dc-p-qrtot">$0</span></div>
+            <div class="cierre-row"><span style="font-weight:700">💵 Efectivo del día con propinas</span><span style="font-weight:800;color:#6EE7B7;font-family:'Georgia',serif" id="dc-p-eftot">$0</span></div>
+            <div class="cierre-row" id="dc-p-pend-row" style="border-bottom:none"><span style="color:var(--muted);font-size:12px">Propinas por entregar todavía (están en la cuenta)</span><span style="font-weight:700;color:#FCD34D;font-family:'Georgia',serif" id="dc-p-pend">$0</span></div>
+          </div>
         </div>
 
         <!-- Ventas productos card -->
@@ -3064,9 +3071,13 @@ async function loadCierre(){
       const cuadre = await calcCuadreCaja(hoy);
       arqueoEsperado = cuadre.esperado;
       s('arqueo-esperado', '$'+fmt(cuadre.esperado));
-      show('dc-prop-row', (cuadre.propRecQr+cuadre.propEntEf+cuadre.propPend)>0);
-      s('dc-prop-val', '$'+fmt(cuadre.propPend));
-      s('dc-prop-nota', '· por entregar. Hoy entraron $'+fmt(cuadre.propRecQr)+' por QR y entregaste $'+fmt(cuadre.propEntEf)+' en efectivo');
+      show('dc-prop-box', (cuadre.propRecQr+cuadre.propEntEf+cuadre.propPend)>0);
+      s('dc-p-qr', '+$'+fmt(cuadre.propRecQr));
+      s('dc-p-ef', '-$'+fmt(cuadre.propEntEf));
+      s('dc-p-qrtot', '$'+fmt(qrEnCuenta + cuadre.propRecQr));
+      s('dc-p-eftot', '$'+fmt(efectivoDia - cuadre.propEntEf));
+      s('dc-p-pend', '$'+fmt(cuadre.propPend));
+      show('dc-p-pend-row', cuadre.propPend>0);
     }catch(e){ console.warn('cuadre en cierre:', e.message); }
 
     // ── Conceseros ────────────────────────────────────────────────────────────
