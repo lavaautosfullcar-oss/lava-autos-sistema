@@ -291,6 +291,7 @@ td{padding:8px 10px;border-top:1px solid var(--border);font-size:12px;vertical-a
 
           <div class="cierre-row"><span style="color:var(--muted)">📋 Total del día (planilla)</span><span style="font-weight:700;font-family:'Georgia',serif" id="dc-total-dia">$0</span></div>
           <div class="cierre-row"><span style="color:var(--muted)">÷ 2 — Nos corresponde <span style="font-size:10px">(la otra mitad es de los lavadores)</span></span><span style="font-weight:700;color:#6EE7B7;font-family:'Georgia',serif" id="dc-mitad-lav">$0</span></div>
+          <div class="cierre-row" id="dc-patio-row" style="display:none;background:rgba(201,168,76,.08);border-radius:6px;padding-left:6px;padding-right:6px"><span style="color:#FCD34D;font-size:12px">🎁 <b>PATIO LIBRE hoy</b> — lo lavado por los lavadores del patio libre ($<span id="dc-patio-val">0</span>) es 100% de ellos. Bonificación del negocio: <b id="dc-patio-bonif">$0</b></span></div>
           <div class="cierre-row" id="dc-falta-row" style="display:none"><span style="color:var(--muted)">− Falta por cobrar (carros sin pagar)</span><span style="font-weight:700;color:#FCD34D;font-family:'Georgia',serif" id="dc-falta">$0</span></div>
           <div class="cierre-row" id="dc-cob-ant-row" style="display:none"><span style="color:var(--muted)">+ Pendientes de otros días cobrados hoy <a href="#" style="color:#FCD34D;font-size:11px;text-decoration:underline" onclick="irACuadreDetalle();return false">cambiar fecha</a></span><span style="font-weight:700;color:#6EE7B7;font-family:'Georgia',serif" id="dc-cob-ant">$0</span></div>
 
@@ -674,7 +675,7 @@ td{padding:8px 10px;border-top:1px solid var(--border);font-size:12px;vertical-a
           <div class="card">
             <div class="card-t">
               <span class="card-tg">✦ Ingresos día a día</span>
-              <button class="btn btn-g" style="padding:4px 12px;font-size:11px" onclick="exportarExcel()">⬇️ Exportar Excel</button>
+              <span style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn btn-g" style="padding:4px 12px;font-size:11px" onclick="resumenAnualPDF()">📄 Resumen anual (PDF)</button><button class="btn btn-g" style="padding:4px 12px;font-size:11px" onclick="exportarExcel()">⬇️ Exportar Excel</button></span>
             </div>
             <div class="tbl-wrap">
               <table id="fin-tabla-ingresos">
@@ -1163,7 +1164,16 @@ td{padding:8px 10px;border-top:1px solid var(--border);font-size:12px;vertical-a
       <!-- CONCESEROS -->
       <div id="s-conceseros" class="screen">
         <div class="row"><div><div class="page-title">Concesores</div></div><button class="btn btn-p" onclick="abrirModalConcesero()">+ Agregar</button></div>
-        <div class="card"><div class="tbl-wrap"><table><thead><tr><th>Nombre</th><th>Cumpleaños</th><th>Estado</th><th>Acciones</th></tr></thead><tbody id="concs-list"></tbody></table></div></div>
+        <div class="card" style="border-color:rgba(201,168,76,.4)">
+          <div class="card-t"><span class="card-tg">🎁 Patio libre</span></div>
+          <div style="font-size:12px;color:var(--muted);margin-bottom:8px">Los días que actives aquí, todo lo que laven los lavadores con la casilla "Aplica a patio libre" es 100% de ellos (la casilla se marca con ✏️ en la lista de abajo). Se registra todo normal; solo cambia el reparto. Productos, detailing y propinas no cambian.</div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+            <input type="date" id="patio-fecha" style="background:var(--navy-d);border:1px solid var(--border);border-radius:7px;padding:8px 10px;color:var(--text);outline:none"/>
+            <button class="btn btn-p" onclick="activarPatioLibre()">➕ Activar este día</button>
+          </div>
+          <div id="patio-dias" style="margin-top:10px"></div>
+        </div>
+        <div class="card"><div class="tbl-wrap"><table><thead><tr><th>Nombre</th><th>Cumpleaños</th><th>Patio libre</th><th>Estado</th><th>Acciones</th></tr></thead><tbody id="concs-list"></tbody></table></div></div>
       </div>
 
       <!-- SERVICIOS CFG -->
@@ -1631,6 +1641,7 @@ td{padding:8px 10px;border-top:1px solid var(--border);font-size:12px;vertical-a
   <input type="hidden" id="conc-edit-id"/>
   <div class="field"><label>Nombre completo</label><input type="text" id="conc-nombre" placeholder="NOMBRE APELLIDO" oninput="this.value=this.value.toUpperCase()"/></div>
   <div class="field"><label>Fecha de nacimiento 🎂</label><input type="date" id="conc-nacimiento"/></div>
+  <label style="display:flex;align-items:center;gap:8px;font-size:13px;margin-top:6px;cursor:pointer"><input type="checkbox" id="conc-patio" style="width:18px;height:18px"/> 🎁 Aplica a patio libre <span style="color:var(--muted);font-size:11px">(lleva más de 3 meses)</span></label>
   <div style="display:flex;gap:8px;margin-top:12px">
     <button class="btn btn-p" style="flex:1;padding:10px" onclick="guardarConcesero()">💾 Guardar</button>
     <button class="btn btn-g" onclick="cerrarModal('modal-conc')">Cancelar</button>
@@ -2829,6 +2840,27 @@ function imprimirTicket(o){
 
 // Base fija con la que arranca la caja todos los días (no es del día anterior)
 const CAJA_BASE = 300000;
+
+// ── PATIO LIBRE ───────────────────────────────────────────────────────────────
+// En diciembre se dan unos días de "patio libre": todo lo que lavan los lavadores
+// marcados (más de 3 meses con nosotros) es 100% para ellos. Se registra igual que
+// siempre; solo cambia el reparto: ese día, para esos lavadores, la planilla va
+// completa a ellos (no la mitad). Productos, detailing y propinas no cambian.
+async function cargarPatioLibre(){
+  const pl = {fechas:new Set(), aplica:new Set()};
+  try{ (await api('patio_libre')).forEach(r=>pl.fechas.add(r.fecha)); }catch(e){ /* tabla aún no creada */ }
+  if(pl.fechas.size){
+    try{ (await api('conceseros?aplica_patio_libre=eq.true')).forEach(c=>pl.aplica.add(c.nombre)); }catch(e){ /* columna aún no creada */ }
+  }
+  return pl;
+}
+const esPatioLibre = (pl,o) => !!pl && pl.fechas.has(o.fecha) && pl.aplica.has(o.concesero_nombre);
+// Reparto de una lista de órdenes: mitad normal + 100% de las de patio libre
+function repartoLavadores(ords, pl){
+  let normal=0, patio=0;
+  ords.forEach(o=>{ if(esPatioLibre(pl,o)) patio += o.total||0; else normal += o.total||0; });
+  return {mitad: Math.round(normal/2)+patio, patio, bonif: patio-Math.round(patio/2)};
+}
 // Categorías de "gastos" que NO son gastos reales (no entran a ninguna cuenta)
 const CATS_NO_GASTO = ['🏦 Saldo inicial','🛒 Venta producto','🔐 Arqueo de caja'];
 const esGastoReal = g => !CATS_NO_GASTO.includes(g.categoria);
@@ -2888,6 +2920,7 @@ function detDesglose(r){
 
 // Cuenta día por día de un rango de fechas + totales.
 async function cuentaPorDia(start, end){
+  const pl = await cargarPatioLibre();
   const [lavadas, cobradas, det, vp, cp, gs] = await Promise.all([
     api('ordenes?fecha=gte.'+start+'&fecha=lte.'+end+'&order=fecha.asc'),
     ordenesCobradasRango(start, end),
@@ -2897,13 +2930,14 @@ async function cuentaPorDia(start, end){
     api('gastos?fecha=gte.'+start+'&fecha=lte.'+end+'&order=fecha.asc').catch(()=>[])
   ]);
   const dias = {};
-  const D = f => dias[f] || (dias[f] = {fecha:f, planilla:0, pend:0, ef:0, qr:0, efAnt:0, qrAnt:0,
+  const D = f => dias[f] || (dias[f] = {fecha:f, planilla:0, patio:0, pend:0, ef:0, qr:0, efAnt:0, qrAnt:0,
     detVenta:0, detCosto:0, detNeto:0, detEfNeto:0, detQrNeto:0,
     prodVentas:0, prodCaja:0, prodBanco:0, prodCompras:0, gastos:0, gastosEf:0, gastosQr:0});
 
   lavadas.forEach(o=>{
     const d = D(o.fecha);
     d.planilla += o.total||0;
+    if(esPatioLibre(pl,o)) d.patio += o.total||0;
     if(esPendienteCobro(o)) d.pend += o.total||0;
   });
   cobradas.forEach(o=>{
@@ -2933,12 +2967,13 @@ async function cuentaPorDia(start, end){
   });
 
   const arr = Object.values(dias).sort((a,b)=>a.fecha.localeCompare(b.fecha));
-  const keys = ['planilla','pend','ef','qr','efAnt','qrAnt','mitad','cobrado','nosQuedaLav','cajaLav','bancoLav',
+  const keys = ['planilla','patio','bonifPatio','pend','ef','qr','efAnt','qrAnt','mitad','cobrado','nosQuedaLav','cajaLav','bancoLav',
     'detVenta','detCosto','detNeto','detEfNeto','detQrNeto','prodVentas','prodCaja','prodBanco','prodCompras','prodMargen',
     'gastos','gastosEf','gastosQr','totalNuestro'];
   const tot = {}; keys.forEach(k=>tot[k]=0);
   arr.forEach(d=>{
-    d.mitad       = Math.round(d.planilla/2);                 // lo que ganan los lavadores (en efectivo)
+    d.mitad       = Math.round((d.planilla-d.patio)/2) + d.patio; // lo que ganan los lavadores (en efectivo); patio libre = 100%
+    d.bonifPatio  = d.patio - Math.round(d.patio/2);          // lo que el negocio regala esos días
     d.cobrado     = d.ef + d.qr + d.efAnt + d.qrAnt;          // plata de lavadas que ENTRÓ ese día
     d.nosQuedaLav = d.cobrado - d.mitad;                      // lo que nos queda de las lavadas
     d.cajaLav     = d.ef + d.efAnt - d.mitad;                 // caja: el efectivo paga a los lavadores
@@ -2973,7 +3008,9 @@ async function loadCierre(){
 
     // Los lavadores ganan la mitad de TODO lo lavado hoy y se les paga en efectivo.
     const totalDia = ords.reduce((s,o)=>s+(o.total||0),0);
-    const mitadLavadores = Math.round(totalDia / 2);
+    const plCierre = await cargarPatioLibre();
+    const repCierre = repartoLavadores(ords, plCierre);
+    const mitadLavadores = repCierre.mitad;
 
     // Lo que nos queda de las lavadas = lo que entró hoy − lo que se pagó a los lavadores
     const nosQuedaLavadas = ef + qr - mitadLavadores;
@@ -3051,7 +3088,10 @@ async function loadCierre(){
 
     // Desglose corto
     s('dc-total-dia',  '$'+fmt(totalDia));
-    s('dc-mitad-lav',  '$'+fmt(mitadLavadores));
+    s('dc-mitad-lav',  '$'+fmt(repCierre.patio>0 ? totalDia-mitadLavadores : mitadLavadores));
+    show('dc-patio-row', repCierre.patio>0);
+    s('dc-patio-val', '$'+fmt(repCierre.patio));
+    s('dc-patio-bonif', '$'+fmt(repCierre.bonif));
     s('dc-falta',      '-$'+fmt(faltaPorCobrar));
     show('dc-falta-row', faltaPorCobrar>0);
     s('dc-cob-ant',    '+$'+fmt(cobradoAnterior));
@@ -3084,8 +3124,9 @@ async function loadCierre(){
     const cm={};
     todasMenosAbiertas.forEach(o=>{
       const n=o.concesero_nombre||'Sin asignar';
-      if(!cm[n]) cm[n]={n,t:0};
+      if(!cm[n]) cm[n]={n,t:0,pat:false};
       cm[n].t+=parseInt(o.total)||0;
+      if(esPatioLibre(plCierre,o)) cm[n].pat=true;
     });
 
     let liqSet=new Set();
@@ -3111,7 +3152,7 @@ async function loadCierre(){
       rows='<tr><td colspan="5" style="text-align:center;color:#8BA3BB;padding:20px">Sin ordenes hoy</td></tr>';
     } else {
       for(const c of sorted){
-        const pago=Math.round(c.t/2);
+        const pago=c.pat ? c.t : Math.round(c.t/2);
         const descProd=ventasProdByConc[c.n]||0;
         const pagoReal=pago-descProd;
         const yaLiq=liqSet.has(c.n);
@@ -3119,7 +3160,7 @@ async function loadCierre(){
           ? '<span class="badge bg">&#10003; Liquidado</span>'
           : '<button class="btn btn-gr" style="padding:4px 12px;font-size:11px" onclick="liquidarConcesero(this)">&#x1F4B5; Liquidar</button>';
         rows+='<tr>'
-          +'<td style="font-weight:600">'+c.n+'</td>'
+          +'<td style="font-weight:600">'+c.n+(c.pat?' <span style="font-size:10px;color:#FCD34D">🎁 patio libre 100%</span>':'')+'</td>'
           +'<td style="font-weight:700">$'+fmt(c.t)+'</td>'
           +'<td style="color:#C9A84C;font-weight:700">$'+fmt(pago)
             +(descProd?'<br><span style="color:#FCA5A5;font-size:10px">-$'+fmt(descProd)+' prod</span>':'')+'</td>'
@@ -4115,6 +4156,7 @@ async function loadDashFinanzas(){
           +'<div style="font-size:11px;color:var(--muted);margin-bottom:4px">Total planilla del mes (todo lo lavado)</div>'
           +'<div style="font-size:20px;font-weight:800;font-family:Georgia,serif;color:var(--gold)">$'+fmt(tot.planilla)+'</div>'
           +row('÷ 2 — Pago lavadores (en efectivo)','-$'+fmt(tot.mitad),'#FCA5A5')
+          +(tot.patio>0?'<div style="font-size:10px;color:#FCD34D;margin-top:2px">incluye 🎁 patio libre: $'+fmt(tot.patio)+' pagados al 100% (bonificación del negocio $'+fmt(tot.bonifPatio)+')</div>':'')
           +row('💵 Cobrado en efectivo','+$'+fmt(efMes),'#6EE7B7')
           +row('📲 Cobrado por QR','+$'+fmt(qrMes),'#C4B5FD')
           +(antMes?'<div style="font-size:10px;color:#FCD34D;margin-top:2px">incluye $'+fmt(antMes)+' de pendientes de días anteriores cobrados este mes</div>':'')
@@ -4141,6 +4183,57 @@ async function loadDashFinanzas(){
     console.error('Error finanzas:', e.message);
     showToast('Error finanzas: '+e.message,true);
   }
+}
+
+// ── RESUMEN ANUAL (PDF) ───────────────────────────────────────────────────────
+// Mes por mes del año del mes que estés viendo en el Dashboard. Se abre listo para
+// imprimir: en la ventana de impresión elige "Guardar como PDF".
+async function resumenAnualPDF(){
+  const anio = (dashMes||today().slice(0,7)).slice(0,4);
+  showToast('Armando el resumen '+anio+'…');
+  try{
+    const start=anio+'-01-01', end=anio+'-12-31';
+    const [{dias}, ords, pRec, pEnt, plDias] = await Promise.all([
+      cuentaPorDia(start,end),
+      api('ordenes?select=fecha,estado&fecha=gte.'+start+'&fecha=lte.'+end),
+      api('propinas?fecha=gte.'+start+'&fecha=lte.'+end).catch(()=>[]),
+      api('propinas?entregada=eq.true&fecha_entrega=gte.'+start+'&fecha_entrega=lte.'+end).catch(()=>[]),
+      api('patio_libre?fecha=gte.'+start+'&fecha=lte.'+end).catch(()=>[])
+    ]);
+    const nombres=['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
+    const campos=['veh','planilla','cobrado','mitad','bonifPatio','detNeto','prodMargen','gastos','propRec','propEnt','total','diasPatio'];
+    const meses=nombres.map(()=>Object.fromEntries(campos.map(k=>[k,0])));
+    const mi=f=>parseInt(f.slice(5,7))-1;
+    dias.forEach(d=>{ const m=meses[mi(d.fecha)];
+      m.planilla+=d.planilla; m.cobrado+=d.cobrado; m.mitad+=d.mitad; m.bonifPatio+=d.bonifPatio;
+      m.detNeto+=d.detNeto; m.prodMargen+=d.prodMargen; m.gastos+=d.gastos; m.total+=d.totalNuestro; });
+    ords.forEach(o=>{ if(o.estado!=='anulada' && o.estado!=='cancelada') meses[mi(o.fecha)].veh++; });
+    pRec.forEach(x=>{ meses[mi(x.fecha)].propRec+=x.valor||0; });
+    pEnt.forEach(x=>{ meses[mi(x.fecha_entrega)].propEnt+=x.valor||0; });
+    plDias.forEach(x=>{ meses[mi(x.fecha)].diasPatio++; });
+    const tot=Object.fromEntries(campos.map(k=>[k,meses.reduce((a,m)=>a+m[k],0)]));
+    const $=n=>'$'+fmt(n);
+    const fila=(nom,m,cls)=>'<tr class="'+(cls||'')+'"><td class="l">'+nom+'</td><td>'+m.veh+'</td><td>'+$(m.planilla)+'</td><td>'+$(m.cobrado)+'</td><td>'+$(m.mitad)+'</td>'
+      +'<td>'+(m.bonifPatio?$(m.bonifPatio)+(m.diasPatio?' <small>('+m.diasPatio+'d)</small>':''):'-')+'</td><td>'+$(m.detNeto)+'</td><td>'+$(m.prodMargen)+'</td><td>'+$(m.gastos)+'</td>'
+      +'<td>'+$(m.propRec)+'</td><td>'+$(m.propEnt)+'</td><td><b>'+$(m.total)+'</b></td></tr>';
+    const html='<!DOCTYPE html><html><head><meta charset="utf-8"><title>Resumen '+anio+' - Lava Autos Full Car</title><style>'
+      +'body{font-family:Arial,sans-serif;color:#111;padding:14px}'
+      +'.h{background:#0D385C;color:#fff;padding:14px 18px;border-bottom:4px solid #C9A84C}.h b{font-size:20px;letter-spacing:1px}.h div{font-size:11px;opacity:.85}'
+      +'h2{color:#0D385C;margin:14px 0 6px;font-size:15px}'
+      +'table{border-collapse:collapse;width:100%;font-size:10px}th{background:#0D385C;color:#fff;padding:5px 4px;border:1px solid #999}'
+      +'td{padding:4px;border:1px solid #ccc;text-align:right}td.l{text-align:left;font-weight:700}tr.t td{background:#FFF8E7;font-weight:800;border-top:2px solid #C9A84C}small{color:#92400E}'
+      +'p{font-size:10px;color:#555;margin-top:8px}@page{size:A4 landscape;margin:8mm}'
+      +'</style></head><body>'
+      +'<div class="h"><b>LAVA AUTOS FULL CAR</b><div>by AMJ Motors · Manizales · Resumen del año '+anio+'</div></div>'
+      +'<h2>Resumen '+anio+' mes por mes</h2>'
+      +'<table><thead><tr><th>Mes</th><th>Vehículos</th><th>Planilla (lavado)</th><th>Cobrado lavadas</th><th>Pago a lavadores</th><th>Patio libre (bonificación)</th><th>Detailing neto</th><th>Productos (margen)</th><th>Gastos</th><th>Propinas recibidas (QR)</th><th>Propinas entregadas</th><th>Total nuestro</th></tr></thead><tbody>'
+      +meses.map((m,i)=>fila(nombres[i],m)).join('')+fila('TOTAL '+anio,tot,'t')+'</tbody></table>'
+      +'<p>Total nuestro = lo cobrado de lavadas − pago a lavadores + detailing neto + margen de productos − gastos. Las propinas no son del negocio (entran por QR y salen en efectivo para el lavador) y no se incluyen en el total. Patio libre: bonificación = la mitad que habría sido nuestra y se regaló a los lavadores; ya está descontada del total.</p>'
+      +'<script>window.onload=function(){window.print();}<\/script></body></html>';
+    const w=window.open('','_blank','width=1100,height=700');
+    if(!w){ showToast('El navegador bloqueó la ventana. Permite ventanas emergentes para este sitio.',true); return; }
+    w.document.write(html); w.document.close();
+  }catch(e){ showToast('Error armando el resumen: '+e.message,true); }
 }
 
 // ── EXPORTAR EXCEL ────────────────────────────────────────────────────────────
@@ -4192,11 +4285,13 @@ async function loadDashConceseros(){
     const _lastDay=new Date(parseInt(_y),parseInt(_m),0).getDate();
     const start=dashMes+'-01', end=dashMes+'-'+String(_lastDay).padStart(2,'0');
     const ords=await api('ordenes?fecha=gte.'+start+'&fecha=lte.'+end+'&order=fecha.asc');
+    const plDc = await cargarPatioLibre();
     const cm={};
     ords.forEach(o=>{
       const n=o.concesero_nombre||'?';
-      if(!cm[n]) cm[n]={n,t:0,c:0,dias:new Set()};
+      if(!cm[n]) cm[n]={n,t:0,c:0,dias:new Set(),part:0};
       cm[n].t+=o.total||0; cm[n].c++;
+      cm[n].part += esPatioLibre(plDc,o) ? (o.total||0) : (o.total||0)/2;
       cm[n].dias.add(o.fecha);
     });
     const sorted=Object.values(cm).sort((a,b)=>b.t-a.t);
@@ -4213,7 +4308,7 @@ async function loadDashConceseros(){
         +'</div>'
         +'<div style="text-align:right">'
           +'<div style="font-weight:800;color:'+COLORS[i%COLORS.length]+';font-size:14px">$'+fmt(c.t)+'</div>'
-          +'<div style="font-size:10px;color:#6EE7B7">Tu parte: $'+fmt(Math.round(c.t/2))+'</div>'
+          +'<div style="font-size:10px;color:#6EE7B7">Tu parte: $'+fmt(Math.round(c.part))+'</div>'
           +'<div style="font-size:10px;color:var(--muted)">'+c.c+' veh · '+c.dias.size+' días</div>'
         +'</div>'
       +'</div>';
@@ -4226,7 +4321,7 @@ async function loadDashConceseros(){
         +'<td><div style="width:20px;height:20px;border-radius:50%;background:'+COLORS[i%COLORS.length]+';display:flex;align-items:center;justify-content:center;font-size:9px;font-weight:800;color:#111">'+(i+1)+'</div></td>'
         +'<td style="font-weight:600">'+c.n+'</td>'
         +'<td style="font-weight:700;color:var(--gold)">$'+fmt(c.t)+'</td>'
-        +'<td style="color:#6EE7B7;font-weight:700">$'+fmt(Math.round(c.t/2))+'</td>'
+        +'<td style="color:#6EE7B7;font-weight:700">$'+fmt(Math.round(c.part))+'</td>'
         +'<td style="color:var(--muted)">'+c.c+'</td>'
         +'<td style="color:var(--muted)">'+c.dias.size+'</td>'
         +'<td style="color:var(--muted)">$'+fmt(prom)+'</td>'
@@ -4446,14 +4541,45 @@ async function loadConcsLista(){
       return`<tr ${esCumple?'style="background:rgba(201,168,76,.08)"':''}>
         <td style="font-weight:600">${c.nombre}${esCumple?' 🎂':''}</td>
         <td>${bdayStr}</td>
+        <td>${c.aplica_patio_libre?'<span class="badge bg">🎁 Sí</span>':'<span style="color:var(--muted)">—</span>'}</td>
         <td><span class="badge ${c.activo?'bg':'br'}">${c.activo?'● Activo':'Inactivo'}</span></td>
         <td style="display:flex;gap:5px">
-          <button class="btn btn-p" style="padding:3px 8px;font-size:10px" onclick="abrirEditConc(${c.id},'${c.nombre}','${c.fecha_nacimiento||''}')">✏️</button>
+          <button class="btn btn-p" style="padding:3px 8px;font-size:10px" onclick="abrirEditConc(${c.id},'${c.nombre}','${c.fecha_nacimiento||''}',${c.aplica_patio_libre?'true':'false'})">✏️</button>
           <button class="btn btn-g" style="padding:3px 8px;font-size:10px" onclick="toggleConc(${c.id},${c.activo})">${c.activo?'Desactivar':'Activar'}</button>
         </td>
       </tr>`;
     }).join('');
+    cargarPatioLibreDias();
   }catch(e){showToast('Error',true);}
+}
+
+// Días de patio libre activados (se activan por fecha cuando se necesite)
+async function cargarPatioLibreDias(){
+  const el=document.getElementById('patio-dias'); if(!el) return;
+  try{
+    const dias=await api('patio_libre?order=fecha.desc');
+    el.innerHTML = dias.length ? dias.map(d=>
+      '<span style="display:inline-flex;align-items:center;gap:6px;background:rgba(201,168,76,.12);border:1px solid var(--gold-b);border-radius:14px;padding:4px 10px;margin:0 6px 6px 0;font-size:12px">🎁 '
+      +new Date(d.fecha+'T12:00:00').toLocaleDateString('es-CO',{weekday:'short',day:'numeric',month:'short',year:'numeric'})
+      +' <a href="#" style="color:#FCA5A5;text-decoration:none" title="Quitar este día" onclick="quitarPatioLibre('+d.id+');return false">✕</a></span>'
+    ).join('') : '<span style="color:var(--muted);font-size:12px">No hay días activados.</span>';
+  }catch(e){
+    el.innerHTML='<span style="color:#FCA5A5;font-size:12px">⚠️ Falta correr el SQL de patio libre en Supabase (migracion_patio_libre.sql).</span>';
+  }
+}
+async function activarPatioLibre(){
+  const f=document.getElementById('patio-fecha').value;
+  if(!f){ showToast('Elige la fecha',true); return; }
+  try{
+    await api('patio_libre','POST',{fecha:f});
+    showToast('🎁 Patio libre activado'); cargarPatioLibreDias();
+  }catch(e){
+    showToast(/duplicate|unique/i.test(e.message)?'Ese día ya estaba activado':'Error: falta correr el SQL de patio libre',true);
+  }
+}
+async function quitarPatioLibre(id){
+  if(!confirm('¿Quitar este día de patio libre? Ese día volverá a repartirse 50/50.')) return;
+  try{ await api('patio_libre?id=eq.'+id,'DELETE'); showToast('Día quitado'); cargarPatioLibreDias(); }catch(e){ showToast('Error',true); }
 }
 
 function abrirModalConcesero(){
@@ -4461,14 +4587,16 @@ function abrirModalConcesero(){
   document.getElementById('conc-modal-title').textContent='👥 Agregar concesero';
   document.getElementById('conc-nombre').value='';
   document.getElementById('conc-nacimiento').value='';
+  document.getElementById('conc-patio').checked=false;
   document.getElementById('modal-conc').style.display='flex';
 }
 
-function abrirEditConc(id,nombre,nac){
+function abrirEditConc(id,nombre,nac,patio){
   document.getElementById('conc-edit-id').value=id;
   document.getElementById('conc-modal-title').textContent='✏️ Editar concesero';
   document.getElementById('conc-nombre').value=nombre;
   document.getElementById('conc-nacimiento').value=nac||'';
+  document.getElementById('conc-patio').checked=!!patio;
   document.getElementById('modal-conc').style.display='flex';
 }
 
@@ -4478,8 +4606,17 @@ async function guardarConcesero(){
   const nac=document.getElementById('conc-nacimiento').value;
   if(!nombre){showToast('Ingresa el nombre',true);return;}
   try{
-    if(id) await api('conceseros?id=eq.'+id,'PATCH',{nombre,fecha_nacimiento:nac||null});
-    else await api('conceseros','POST',{nombre,fecha_nacimiento:nac||null});
+    const patio=document.getElementById('conc-patio').checked;
+    const base={nombre,fecha_nacimiento:nac||null};
+    try{
+      if(id) await api('conceseros?id=eq.'+id,'PATCH',{...base,aplica_patio_libre:patio});
+      else await api('conceseros','POST',{...base,aplica_patio_libre:patio});
+    }catch(e){
+      if(!/aplica_patio_libre/i.test(e.message||'')) throw e;
+      // Aún no se corrió el SQL: guarda sin la casilla
+      if(id) await api('conceseros?id=eq.'+id,'PATCH',base); else await api('conceseros','POST',base);
+      if(patio) showToast('Guardado, pero falta correr el SQL de patio libre para la casilla',true);
+    }
     conceseros=await api('conceseros?activo=eq.true&order=nombre');
     cerrarModal('modal-conc');showToast('Guardado ✅');loadConcsLista();
   }catch(e){showToast('Error',true);}
@@ -5556,6 +5693,7 @@ let cuadreFecha = null;
 // productos y detailing; sale el pago a lavadores (50% de la planilla), los
 // insumos y comisión del detailing y los gastos pagados en efectivo.
 async function calcCuadreCaja(fecha){
+  const plCuadre = await cargarPatioLibre();
   const [lavadas, cobradas, det, vp, gs, pagosEmp, propRec, propEnt, propPendAll] = await Promise.all([
     api('ordenes?fecha=eq.'+fecha),
     ordenesCobradasRango(fecha, fecha),
@@ -5608,7 +5746,8 @@ async function calcCuadreCaja(fecha){
   });
 
   const planilla = lavadas.reduce((s,o)=>s+(o.total||0),0);
-  const mitad = Math.round(planilla/2);
+  const repCu = repartoLavadores(lavadas, plCuadre);
+  const mitad = repCu.mitad;
 
   let gastosEf=0, gastosQr=0;
   gs.filter(esGastoReal).forEach(g=>{
@@ -5620,7 +5759,7 @@ async function calcCuadreCaja(fecha){
   // Los gastos del día NO se restan del cuadre (no salen de la plata del diario)
   const saleEf  = mitad + detCostoEf + propEntEf;
   return {fecha, base:CAJA_BASE, cobros, facturas, cobEf, cobQr, prodEf, prodQr, detEf, detQr, detCostoEf, detCostoQr,
-          planilla, mitad, gastosEf, gastosQr,
+          planilla, mitad, patio:repCu.patio, bonifPatio:repCu.bonif, gastosEf, gastosQr,
           entraEf, saleEf, esperado: CAJA_BASE + entraEf - saleEf,
           enCajaAhora: CAJA_BASE + entraEf - (saleEf - mitad),
           propRecQr, propEntEf, propPend,
@@ -5665,13 +5804,13 @@ async function loadCuadre(){
     if(cu.detEf>0)      html += fila('✨ Detailing en efectivo','+$'+fmt(cu.detEf),'#6EE7B7');
     if(cu.detCostoEf>0) html += fila('✨ Insumos y comisión del detailing','-$'+fmt(cu.detCostoEf),'#FCA5A5');
     if(cu.propEntEf>0)  html += fila('🎁 Propinas entregadas a lavadores','-$'+fmt(cu.propEntEf),'#FCA5A5');
-    if(yaPague) html += fila('👷 Ya pagado a lavadores (50% de la planilla)','-$'+fmt(cu.mitad),'#FCA5A5');
+    if(yaPague) html += fila('👷 Ya pagado a lavadores ('+(cu.patio>0?'incluye 🎁 patio libre al 100%':'50% de la planilla')+')','-$'+fmt(cu.mitad),'#FCA5A5');
     document.getElementById('cuadre-resumen').innerHTML = html;
     document.getElementById('cuadre-esperado').textContent = '$'+fmt(cu.esperadoVista);
     const lavEl = document.getElementById('cuadre-lav');
     if(lavEl){
       lavEl.innerHTML = yaPague ? '' :
-        '<div class="cierre-row" style="margin-top:8px"><span>👷 De ese total, es de los lavadores (50% de la planilla)</span><span style="font-weight:700;color:#FCD34D;font-family:Georgia,serif">$'+fmt(cu.mitad)+'</span></div>'
+        '<div class="cierre-row" style="margin-top:8px"><span>👷 De ese total, es de los lavadores ('+(cu.patio>0?'incluye 🎁 patio libre al 100%':'50% de la planilla')+')</span><span style="font-weight:700;color:#FCD34D;font-family:Georgia,serif">$'+fmt(cu.mitad)+'</span></div>'
         +'<div class="cierre-row"><span>🏠 Después de pagarles, quedan en caja</span><span style="font-weight:700;color:#6EE7B7;font-family:Georgia,serif">$'+fmt(cu.esperado)+'</span></div>';
     }
 
