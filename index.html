@@ -1166,14 +1166,14 @@ td{padding:8px 10px;border-top:1px solid var(--border);font-size:12px;vertical-a
         <div class="row"><div><div class="page-title">Concesores</div></div><button class="btn btn-p" onclick="abrirModalConcesero()">+ Agregar</button></div>
         <div class="card" style="border-color:rgba(201,168,76,.4)">
           <div class="card-t"><span class="card-tg">🎁 Patio libre</span></div>
-          <div style="font-size:12px;color:var(--muted);margin-bottom:8px">Los días que actives aquí, todo lo que laven los lavadores con la casilla "Aplica a patio libre" es 100% de ellos (la casilla se marca con ✏️ en la lista de abajo). Se registra todo normal; solo cambia el reparto. Productos, detailing y propinas no cambian.</div>
+          <div style="font-size:12px;color:var(--muted);margin-bottom:8px">Los días que actives aquí, todo lo que laven TODOS los lavadores ese día es 100% de ellos. Se registra todo normal; solo cambia el reparto. Productos, detailing y propinas no cambian.</div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
             <input type="date" id="patio-fecha" style="background:var(--navy-d);border:1px solid var(--border);border-radius:7px;padding:8px 10px;color:var(--text);outline:none"/>
             <button class="btn btn-p" onclick="activarPatioLibre()">➕ Activar este día</button>
           </div>
           <div id="patio-dias" style="margin-top:10px"></div>
         </div>
-        <div class="card"><div class="tbl-wrap"><table><thead><tr><th>Nombre</th><th>Cumpleaños</th><th>Patio libre</th><th>Estado</th><th>Acciones</th></tr></thead><tbody id="concs-list"></tbody></table></div></div>
+        <div class="card"><div class="tbl-wrap"><table><thead><tr><th>Nombre</th><th>Cumpleaños</th><th>Estado</th><th>Acciones</th></tr></thead><tbody id="concs-list"></tbody></table></div></div>
       </div>
 
       <!-- SERVICIOS CFG -->
@@ -1641,7 +1641,7 @@ td{padding:8px 10px;border-top:1px solid var(--border);font-size:12px;vertical-a
   <input type="hidden" id="conc-edit-id"/>
   <div class="field"><label>Nombre completo</label><input type="text" id="conc-nombre" placeholder="NOMBRE APELLIDO" oninput="this.value=this.value.toUpperCase()"/></div>
   <div class="field"><label>Fecha de nacimiento 🎂</label><input type="date" id="conc-nacimiento"/></div>
-  <label style="display:flex;align-items:center;gap:8px;font-size:13px;margin-top:6px;cursor:pointer"><input type="checkbox" id="conc-patio" style="width:18px;height:18px"/> 🎁 Aplica a patio libre <span style="color:var(--muted);font-size:11px">(lleva más de 3 meses)</span></label>
+  <label style="display:none;align-items:center;gap:8px;font-size:13px;margin-top:6px;cursor:pointer"><input type="checkbox" id="conc-patio" style="width:18px;height:18px"/> 🎁 Aplica a patio libre <span style="color:var(--muted);font-size:11px">(lleva más de 3 meses)</span></label>
   <div style="display:flex;gap:8px;margin-top:12px">
     <button class="btn btn-p" style="flex:1;padding:10px" onclick="guardarConcesero()">💾 Guardar</button>
     <button class="btn btn-g" onclick="cerrarModal('modal-conc')">Cancelar</button>
@@ -2849,12 +2849,10 @@ const CAJA_BASE = 300000;
 async function cargarPatioLibre(){
   const pl = {fechas:new Set(), aplica:new Set()};
   try{ (await api('patio_libre')).forEach(r=>pl.fechas.add(r.fecha)); }catch(e){ /* tabla aún no creada */ }
-  if(pl.fechas.size){
-    try{ (await api('conceseros?aplica_patio_libre=eq.true')).forEach(c=>pl.aplica.add(c.nombre)); }catch(e){ /* columna aún no creada */ }
-  }
   return pl;
 }
-const esPatioLibre = (pl,o) => !!pl && pl.fechas.has(o.fecha) && pl.aplica.has(o.concesero_nombre);
+// Un día activado como patio libre aplica a TODOS los lavadores que lavaron ese día
+const esPatioLibre = (pl,o) => !!pl && pl.fechas.has(o.fecha);
 // Reparto de una lista de órdenes: mitad normal + 100% de las de patio libre
 function repartoLavadores(ords, pl){
   let normal=0, patio=0;
@@ -4541,7 +4539,6 @@ async function loadConcsLista(){
       return`<tr ${esCumple?'style="background:rgba(201,168,76,.08)"':''}>
         <td style="font-weight:600">${c.nombre}${esCumple?' 🎂':''}</td>
         <td>${bdayStr}</td>
-        <td>${c.aplica_patio_libre?'<span class="badge bg">🎁 Sí</span>':'<span style="color:var(--muted)">—</span>'}</td>
         <td><span class="badge ${c.activo?'bg':'br'}">${c.activo?'● Activo':'Inactivo'}</span></td>
         <td style="display:flex;gap:5px">
           <button class="btn btn-p" style="padding:3px 8px;font-size:10px" onclick="abrirEditConc(${c.id},'${c.nombre}','${c.fecha_nacimiento||''}',${c.aplica_patio_libre?'true':'false'})">✏️</button>
