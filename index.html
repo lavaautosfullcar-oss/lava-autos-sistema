@@ -595,6 +595,7 @@ td{padding:8px 10px;border-top:1px solid var(--border);font-size:12px;vertical-a
           <button class="btn btn-g" onclick="showDashTab('conceseros',this)" id="dt-conceseros">👥 Concesores</button>
           <button class="btn btn-g" onclick="showDashTab('rango',this)" id="dt-rango">🗓️ Por rango / semanas</button>
           <button class="btn btn-g" onclick="showDashTab('analitica',this)" id="dt-analitica">📈 Productividad y clientes</button>
+          <button class="btn btn-g" onclick="showDashTab('analisis',this)" id="dt-analisis">🧮 Análisis del año</button>
         </div>
 
         <!-- RESUMEN -->
@@ -767,6 +768,17 @@ td{padding:8px 10px;border-top:1px solid var(--border);font-size:12px;vertical-a
         </div>
 
         <!-- PRODUCTIVIDAD Y CLIENTES -->
+        <!-- ANÁLISIS DEL AÑO (y acumulado año por año) -->
+        <div id="dt-analisis-content" style="display:none">
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px">
+            <label style="font-size:12px;color:var(--muted)">Ver:</label>
+            <select id="an-anio" onchange="cambiarAnioAnalisis(this.value)" style="background:var(--navy-d);border:1px solid var(--border);border-radius:7px;padding:7px 10px;color:var(--text);font-size:13px"></select>
+            <button class="btn btn-g" onclick="loadAnalisis(true)">🔄 Actualizar</button>
+            <button class="btn btn-p" onclick="analisisPDF()">🖨️ Descargar PDF</button>
+          </div>
+          <div id="an-root"></div>
+        </div>
+
         <div id="dt-analitica-content" style="display:none">
           <div class="card">
             <div class="card-t"><span class="card-tg">🎯 Productividad por lavador (mes)</span></div>
@@ -945,6 +957,11 @@ td{padding:8px 10px;border-top:1px solid var(--border);font-size:12px;vertical-a
               <input type="number" id="sal-init-banco" placeholder="0"
                 style="width:100%;background:var(--navy-d);border:1px solid var(--border);border-radius:7px;padding:8px 10px;color:var(--text);font-size:15px;font-family:'Segoe UI',sans-serif;outline:none"/>
             </div>
+          </div>
+          <div class="field" style="margin-bottom:12px">
+            <label>📅 Fecha desde la que cuenta (para empezar un año nuevo en ceros, pon el 1 de enero)</label>
+            <input type="date" id="sal-init-fecha"
+              style="width:100%;background:var(--navy-d);border:1px solid var(--border);border-radius:7px;padding:8px 10px;color:var(--text);font-size:15px;font-family:'Segoe UI',sans-serif;outline:none"/>
           </div>
           <div style="font-size:11px;color:var(--muted);margin-bottom:10px" id="sal-init-actual"></div>
           <button class="btn btn-p" style="width:100%;padding:10px" onclick="guardarSaldoInicial()">💾 Guardar saldo inicial</button>
@@ -1519,8 +1536,10 @@ td{padding:8px 10px;border-top:1px solid var(--border);font-size:12px;vertical-a
         <option>🧴 Productos de limpieza</option><option>💧 Agua / servicios públicos</option>
         <option>🔧 Mantenimiento y reparaciones</option><option>👕 Dotación del personal</option>
         <option>🏠 Arriendo / local</option><option>📦 Insumos varios</option>
-        <option>💰 Nómina</option><option>🚗 Combustible</option><option>📋 Otros gastos</option>
-        <option value="__nueva__">➕ Nueva categoría...</option>
+        <option>💰 Nómina</option><option>🚗 Combustible</option>
+        <option>🏦 Deuda bancaria (cuota)</option><option>🧱 Obras y reparaciones locativas</option>
+        <option>🎉 Bienestar del equipo</option><option>🛠️ Equipos y herramientas</option>
+        <option>📋 Otros gastos</option>
       </select>
     </div>
     <div class="field"><label>Valor</label><input type="number" id="gasto-valor" placeholder="0"/></div>
@@ -3182,7 +3201,8 @@ async function loadCierre(){
 const CATEGORIAS_GASTO_FIJAS = [
   '🧴 Productos de limpieza','💧 Agua / servicios públicos','🔧 Mantenimiento y reparaciones',
   '👕 Dotación del personal','🏠 Arriendo / local','📦 Insumos varios','💰 Nómina',
-  '🚗 Combustible','📋 Otros gastos'
+  '🚗 Combustible','🏦 Deuda bancaria (cuota)','🧱 Obras y reparaciones locativas',
+  '🎉 Bienestar del equipo','🛠️ Equipos y herramientas','📋 Otros gastos'
 ];
 
 let gastosMesActual = [];
@@ -3706,7 +3726,7 @@ let currentDashTab='resumen';
 
 function showDashTab(tab, btn){
   currentDashTab=tab;
-  ['resumen','diario','finanzas','conceseros','rango','analitica'].forEach(t=>{
+  ['resumen','diario','finanzas','conceseros','rango','analitica','analisis'].forEach(t=>{
     const el=document.getElementById('dt-'+t+'-content');
     if(el) el.style.display=t===tab?'block':'none';
     const b=document.getElementById('dt-'+t);
@@ -3721,6 +3741,7 @@ function loadDashTab(tab){
   else if(tab==='diario')    loadDashDiario();
   else if(tab==='finanzas')  loadDashFinanzas();
   else if(tab==='conceseros') loadDashConceseros();
+  else if(tab==='analisis') loadAnalisis();
   else if(tab==='rango'){
     // Por defecto, si no hay fechas elegidas, propone la semana en curso
     // (lunes a hoy) para que no arranque vacío.
@@ -4311,6 +4332,286 @@ async function exportarExcel(){
   }catch(e){ showToast('Error exportando: '+e.message,true); }
 }
 
+// ── ANÁLISIS DEL AÑO (y acumulado año por año) ───────────────────────────────
+// Todo se calcula con los datos reales del sistema. Se descarga UNA vez (todos los años)
+// y luego el selector de año filtra en memoria. Los años anteriores nunca se borran:
+// cada año arranca en ceros porque se filtra por fecha, y la vista "Todos los años" los suma.
+let anData = null, anAnio = null;
+
+// Grupos de gasto para el análisis: la categoría fija manda; si es "Otros" o una
+// categoría vieja escrita a mano, se clasifica por palabras de la descripción.
+const GRUPO_POR_CAT = {
+  '🧴 Productos de limpieza':'Insumos de lavado y detailing','📦 Insumos varios':'Insumos de lavado y detailing',
+  '💧 Agua / servicios públicos':'Servicios públicos e internet','🔧 Mantenimiento y reparaciones':'Mantenimiento de equipos',
+  '👕 Dotación del personal':'Nómina y personal','🏠 Arriendo / local':'Arriendo','💰 Nómina':'Nómina y personal',
+  '🚗 Combustible':'Gasolina y transporte','🏦 Deuda bancaria (cuota)':'Deuda bancaria (cuota del banco)',
+  '🧱 Obras y reparaciones locativas':'Obras, techo y reparaciones locativas','🎉 Bienestar del equipo':'Bienestar del equipo',
+  '🛠️ Equipos y herramientas':'Equipos y herramientas (compras)'
+};
+const GRUPOS_UNICOS = ['Obras, techo y reparaciones locativas','Deuda bancaria (cuota del banco)','Equipos y herramientas (compras)','Bienestar del equipo'];
+function grupoGasto(g){
+  // Categorías nuevas elegidas a propósito: mandan sobre las palabras
+  const directo = {'🏦 Deuda bancaria (cuota)':'Deuda bancaria (cuota del banco)','🧱 Obras y reparaciones locativas':'Obras, techo y reparaciones locativas',
+    '🎉 Bienestar del equipo':'Bienestar del equipo','🛠️ Equipos y herramientas':'Equipos y herramientas (compras)'};
+  if(directo[g.categoria]) return directo[g.categoria];
+  const c = clasificarGasto(g);
+  if(c!=='Otros / sin clasificar') return c;
+  return GRUPO_POR_CAT[g.categoria] || c;   // si las palabras no dicen nada, vale la categoría
+}
+function clasificarGasto(g){
+  const t = ((g.categoria||'')+' '+(g.descripcion||'')).toLowerCase();
+  const R = [
+    ['Bienestar del equipo', /paseo|torta|dulces|cumplea/],
+    ['Deuda bancaria (cuota del banco)', /cuota banco|cuota del banco|^cuo$|pago cuota|\bcuo\b/],
+    ['Arriendo', /arriendo/],
+    ['Nómina y personal', /n[oó]mina|liquidaci[oó]n|quincena|apoyo (patio|santiago)|santiago|alejo|alejandro|mateo|administrador|ajuste liquidacion/],
+    ['Servicios públicos e internet', /luz|agua|emas|corpocaldas|claro|internet|chech|energ/],
+    ['Obras, techo y reparaciones locativas', /techo|andamio|luis delio|soldador|perfiles|epoxico|mano de obra|electric|cable|antejard|ferreter/],
+    ['Mantenimiento de equipos', /hidrolavadora|arreglo|repar|compresor|camaras|ps4|llave|mantenimiento/],
+    ['Insumos de lavado y detailing', /aseo|cera|demanchador|apc|limpieza|insumos|detailing|pad |ambient|grafito|desengras|champ|teflon|brillo|crema|ceramic|cerámic|trapo|frascos|producto/],
+    ['Equipos y herramientas (compras)', /equipo|espumador|carro|herramienta|silla|medidor|extintor|tanque|malla/],
+    ['Ajustes de caja / base', /ajuste (de )?(base|caja)|faltante|consig/],
+    ['Gasolina y transporte', /gasolina|combustible|env[ií]o/]
+  ];
+  for(const [n,rx] of R) if(rx.test(t)) return n;
+  return 'Otros / sin clasificar';
+}
+function familiaServicio(nombre){
+  const n=(nombre||'').toUpperCase();
+  if(n.startsWith('ADICIONAL')) return 'Adicionales';
+  if(n.includes('TAXI')) return 'Sencilla taxi';
+  if(n.includes('MOTO') && !n.includes('MOTOR')) return 'Motos';
+  if(n.includes('COJINER')||n.includes('TECHO')||n.includes('SILLAS')) return 'Cojinería / techo / sillas';
+  if(n.includes('RINES Y CHASIS')) return 'Lavada sencilla + rines y chasis (base)';
+  if(n.includes('BRILL') && n.replace('Á','A').includes('MAQUINA')) return 'Brillada a máquina / desmanchado';
+  if(n.includes('BRILL')||n.includes('DESMANCH')||n.includes('GRAFIT')) return 'Brillada / grafitada / desmanchada';
+  if(n.includes('MOTOR')||n.includes('DESENGRAS')) return 'Motor / desengrasada';
+  return 'Otros';
+}
+const horaBogota = ts => { if(!ts) return null; const d=new Date(ts); if(isNaN(d)) return null;
+  return parseInt(d.toLocaleString('en-US',{timeZone:'America/Bogota',hour:'numeric',hour12:false}))%24; };
+const MILL = n => (n/1e6).toLocaleString('es-CO',{minimumFractionDigits:1,maximumFractionDigits:1})+' M';
+const PES = n => '$'+fmt(Math.round(n));
+const PCT = (a,b) => { if(!b) return '—'; const p=100*a/b, d=(p>0&&p<1)?2:1; return p.toLocaleString('es-CO',{minimumFractionDigits:d,maximumFractionDigits:d})+' %'; };
+
+async function cargarAnalisisDatos(forzar){
+  if(anData && !forzar) return anData;
+  const primera = await api('ordenes?select=fecha&order=fecha.asc&limit=1');
+  const desde = primera.length ? primera[0].fecha : today();
+  const hasta = today();
+  const [cuenta, ords, servs, gs, pl] = await Promise.all([
+    cuentaPorDia(desde, hasta),
+    api('ordenes?select=id,fecha,estado,total,forma_pago,concesero_nombre,placa,empresa_nombre,cliente_tel,hora_entrada&fecha=gte.'+desde+'&order=fecha.asc'),
+    api('orden_servicios?select=orden_id,servicio_nombre,cantidad,subtotal').catch(()=>[]),
+    api('gastos?fecha=gte.'+desde+'&order=fecha.asc'),
+    cargarPatioLibre()
+  ]);
+  anData = {desde, hasta, dias:cuenta.dias, ords, servs, gastos:gs.filter(esGastoReal), pl,
+            anios:[]};
+  const a0 = parseInt(desde.slice(0,4)), a1 = parseInt(hasta.slice(0,4));
+  for(let a=a0;a<=a1;a++) anData.anios.push(a);
+  return anData;
+}
+
+// Sumas de un conjunto de días de cuentaPorDia
+function sumaDias(dias){
+  const t={planilla:0,cobrado:0,mitad:0,bonifPatio:0,detNeto:0,prodMargen:0,gastos:0,total:0,pend:0};
+  dias.forEach(d=>{ t.planilla+=d.planilla; t.cobrado+=d.cobrado; t.mitad+=d.mitad; t.bonifPatio+=d.bonifPatio;
+    t.detNeto+=d.detNeto; t.prodMargen+=d.prodMargen; t.gastos+=d.gastos; t.total+=d.totalNuestro; t.pend+=d.pend; });
+  return t;
+}
+const esVehiculo = o => o.estado!=='abierta' && o.estado!=='anulada' && o.estado!=='cancelada';
+
+function anBarras(items, opt){ // items: [{l, v, extra}] · barras horizontales
+  const max = Math.max(1, ...items.map(i=>i.v));
+  return items.map(i=>'<div style="display:grid;grid-template-columns:'+(opt&&opt.lw||170)+'px 1fr;gap:8px;align-items:center;margin:3px 0;font-size:11px">'
+    +'<div style="color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="'+escHtml(i.l)+'">'+escHtml(i.l)+'</div>'
+    +'<div style="display:flex;align-items:center;gap:6px"><div class="an-bar" style="height:14px;border-radius:3px;background:'+(i.c||'#C9A84C')+';width:'+Math.max(1,100*i.v/max*0.62)+'%"></div>'
+    +'<span style="white-space:nowrap">'+escHtml(i.t)+'</span></div></div>').join('');
+}
+function anColumnas(items, h){ // columnas verticales [{l,v,t}]
+  h=h||110; const max=Math.max(1,...items.map(i=>i.v));
+  return '<div style="display:flex;align-items:flex-end;gap:4px;height:'+(h+34)+'px;padding-top:6px">'
+    +items.map(i=>'<div style="flex:1;min-width:0;text-align:center;font-size:10px">'
+      +'<div style="color:var(--muted);height:14px;overflow:hidden">'+escHtml(i.t||'')+'</div>'
+      +'<div class="an-bar" style="margin:0 auto;width:70%;max-width:36px;background:'+(i.c||'#C9A84C')+';border-radius:3px 3px 0 0;height:'+Math.max(2,h*i.v/max)+'px"></div>'
+      +'<div style="color:var(--muted);margin-top:3px">'+escHtml(i.l)+'</div></div>').join('')+'</div>';
+}
+const anCard = (titulo, cuerpo, nota) => '<div class="card"><div class="card-t"><span class="card-tg">'+titulo+'</span></div>'+cuerpo
+  +(nota?'<div style="font-size:11px;color:var(--muted);margin-top:8px">'+nota+'</div>':'')+'</div>';
+const anTabla = (cab, filas, claseUlt) => '<div class="tbl-wrap"><table><thead><tr>'+cab.map(c=>'<th>'+c+'</th>').join('')+'</tr></thead><tbody>'
+  +filas.map((f,i)=>'<tr'+(claseUlt&&i===filas.length-1?' style="font-weight:800;background:rgba(201,168,76,.08)"':'')+'>'+f.map(c=>'<td>'+c+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';
+
+async function loadAnalisis(forzar){
+  const root = document.getElementById('an-root');
+  if(!root) return;
+  root.innerHTML = '<div style="color:var(--muted);padding:20px">Reuniendo los datos de todos los años… puede tardar unos segundos.</div>';
+  let D;
+  try{ D = await cargarAnalisisDatos(forzar); }catch(e){ root.innerHTML='<div style="color:#FCA5A5;padding:20px">Error cargando los datos: '+escHtml(e.message)+'</div>'; return; }
+  if(anAnio===null) anAnio = today().slice(0,4);
+  const sel = document.getElementById('an-anio');
+  sel.innerHTML = D.anios.slice().reverse().map(a=>'<option value="'+a+'"'+(String(a)===anAnio?' selected':'')+'>'+a+'</option>').join('')
+    +'<option value="todos"'+(anAnio==='todos'?' selected':'')+'>Todos los años (acumulado)</option>';
+  renderAnalisis();
+}
+function cambiarAnioAnalisis(v){ anAnio=v; renderAnalisis(); }
+
+function renderAnalisis(){
+  const D = anData, root = document.getElementById('an-root');
+  const todos = anAnio==='todos';
+  const enAnio = f => todos || f.slice(0,4)===anAnio;
+  const dias = D.dias.filter(d=>enAnio(d.fecha));
+  const ords = D.ords.filter(o=>enAnio(o.fecha));
+  const veh  = ords.filter(esVehiculo);
+  const idsVeh = new Set(veh.map(o=>o.id));
+  const gastos = D.gastos.filter(g=>enAnio(g.fecha)).map(g=>({...g, grupo:grupoGasto(g)}));
+  const T = sumaDias(dias);
+  const diasTrab = new Set(veh.map(o=>o.fecha)).size;
+  const tiquete = veh.length ? T.planilla/veh.length : 0;
+  const gUnicos = gastos.filter(g=>GRUPOS_UNICOS.includes(g.grupo)).reduce((s,g)=>s+g.valor,0);
+  const hoyD = new Date(today()+'T12:00:00');
+  const pend = D.ords.filter(esPendienteCobro);
+  const abiertasViejas = D.ords.filter(o=>o.estado==='abierta' && o.fecha<today());
+  const sinCobrar = pend.reduce((s,o)=>s+(o.total||0),0) + D.ords.filter(o=>o.estado==='abierta').reduce((s,o)=>s+(o.total||0),0);
+  const etiqueta = todos ? 'Todos los años ('+D.anios[0]+'–'+D.anios[D.anios.length-1]+')' : 'Año '+anAnio;
+  let h = '';
+
+  if(!veh.length){ root.innerHTML='<div class="card" style="color:var(--muted)">Todavía no hay lavadas registradas en '+(todos?'el sistema':anAnio)+'. Cuando empiecen a entrar, aquí aparece el análisis.</div>'; return; }
+
+  // 1. Totales
+  const kp=(l,v,s,c)=>'<div class="kpi"'+(c?' style="border-left-color:'+c+'"':'')+'><div class="kpi-l">'+l+'</div><div class="kpi-v">'+v+'</div><div class="kpi-s">'+s+'</div></div>';
+  h += '<div class="kpis" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr))">'
+    + kp('Total de ingresos', MILL(T.planilla), 'facturado en lavadas')
+    + kp('Total de gastos', MILL(T.gastos), 'sin el saldo inicial','#FCA5A5')
+    + kp('Resultado', MILL(T.total), 'cobrado − lavadores + detailing + productos − gastos','#6EE7B7')
+    + kp('Pagado a lavadores', MILL(T.mitad), '50 % (100 % en patio libre)')
+    + kp('Vehículos', fmt(veh.length), diasTrab+' días de trabajo · '+(diasTrab?(veh.length/diasTrab).toFixed(0):0)+' por día')
+    + kp('Tiquete promedio', PES(tiquete), 'por vehículo')
+    + kp('Gastos únicos / inversión', MILL(gUnicos), 'obras, banco, equipos, bienestar')
+    + kp('Sin cobrar o sin cerrar', MILL(sinCobrar), 'hoy: pendientes + órdenes abiertas','#FDBA74')
+    + '</div>';
+
+  // 2. Año por año (siempre todos los años, con acumulado)
+  let acum = 0;
+  const filasAnio = D.anios.map(a=>{
+    const dd = D.dias.filter(d=>d.fecha.slice(0,4)===String(a)); const t=sumaDias(dd);
+    const nv = D.ords.filter(o=>o.fecha.slice(0,4)===String(a) && esVehiculo(o)).length;
+    acum += t.total;
+    return ['<b>'+a+'</b>', fmt(nv), PES(t.planilla), PES(t.gastos), '<b>'+PES(t.total)+'</b>', '<b style="color:var(--gold)">'+PES(acum)+'</b>'];
+  });
+  const tt = sumaDias(D.dias), nvT = D.ords.filter(esVehiculo).length;
+  filasAnio.push(['TOTAL acumulado', fmt(nvT), PES(tt.planilla), PES(tt.gastos), PES(tt.total), PES(acum)]);
+  h += anCard('📚 Año por año y acumulado', anTabla(['Año','Vehículos','Facturado','Gastos','Resultado del año','Resultado acumulado'], filasAnio, true),
+    'Cada año empieza en ceros; el acumulado va sumando los años uno tras otro. Si el primer año no empezó en enero, solo cuenta desde que se empezó a usar el sistema.');
+
+  // 3. Mes por mes
+  const meses = {};
+  dias.forEach(d=>{ const k=d.fecha.slice(0,7); (meses[k]=meses[k]||{plan:0,gas:0,res:0,veh:0,dias:new Set()}); const m=meses[k];
+    m.plan+=d.planilla; m.gas+=d.gastos; m.res+=d.totalNuestro; });
+  veh.forEach(o=>{ const k=o.fecha.slice(0,7); if(meses[k]){ meses[k].veh++; meses[k].dias.add(o.fecha); } });
+  let ks = Object.keys(meses).sort(); const ksTabla = ks; if(ks.length>24) ks = ks.slice(-24);
+  const nomMes = k => MES[parseInt(k.slice(5,7))-1]+(todos?' '+k.slice(2,4):'');
+  h += anCard('📅 Mes por mes — facturado y gastos',
+    anColumnas(ks.map(k=>({l:nomMes(k), v:meses[k].plan, t:(meses[k].plan/1e6).toFixed(1)})))
+    +'<div style="font-size:10px;color:var(--muted);margin:2px 0 8px">Dorado: facturado · Rojo: gastos (millones de pesos)</div>'
+    +anColumnas(ks.map(k=>({l:nomMes(k), v:meses[k].gas, t:(meses[k].gas/1e6).toFixed(1), c:'#F87171'})), 70)
+    +anTabla(['Mes','Días','Vehículos','Veh./día','Facturado','Gastos','Resultado'],
+      ksTabla.map(k=>{ const m=meses[k], nd=m.dias.size; return [k, nd, fmt(m.veh), nd?(m.veh/nd).toFixed(0):'—', PES(m.plan), PES(m.gas), PES(m.res)]; })),
+    'El primer y el último mes pueden estar incompletos (se cuenta desde que empezó el registro o hasta hoy).');
+
+  // 4. Día de la semana y hora
+  const DOW=['Lun','Mar','Mié','Jue','Vie','Sáb','Dom'];
+  const dw = DOW.map(()=>({veh:0,dias:new Set(),plan:0}));
+  veh.forEach(o=>{ const w=(new Date(o.fecha+'T12:00:00').getDay()+6)%7; dw[w].veh++; dw[w].dias.add(o.fecha); dw[w].plan+=o.total||0; });
+  const horas = {}; veh.forEach(o=>{ const hh=horaBogota(o.hora_entrada); if(hh!==null) horas[hh]=(horas[hh]||0)+1; });
+  const hk = Object.keys(horas).map(Number).sort((a,b)=>a-b);
+  const dwv = dw.map((x,i)=>({l:DOW[i], v:x.dias.size?x.veh/x.dias.size:0, t:x.dias.size?(x.veh/x.dias.size).toFixed(0):'—'}));
+  h += anCard('🗓️ ¿Qué días entran más vehículos? (promedio por día)', anColumnas(dwv, 100));
+  if(hk.length) h += anCard('⏰ ¿A qué hora llegan?', anColumnas(hk.map(x=>({l:x+'h', v:horas[x], t:String(horas[x])})), 100));
+
+  // 5. Servicios
+  const fam = {};
+  D.servs.forEach(s=>{ if(!idsVeh.has(s.orden_id)) return; const f=familiaServicio(s.servicio_nombre); fam[f]=(fam[f]||0)+(s.subtotal||0); });
+  const famArr = Object.entries(fam).sort((a,b)=>b[1]-a[1]); const totFam = famArr.reduce((s,x)=>s+x[1],0);
+  if(famArr.length) h += anCard('🧽 Qué se vende (ingresos por tipo de servicio)', anBarras(famArr.map(([l,v])=>({l, v, t:MILL(v)+' · '+PCT(v,totFam)})), {lw:230}));
+
+  // 6. Gastos
+  const gg = {}; gastos.forEach(g=>{ const x=gg[g.grupo]||(gg[g.grupo]={n:0,v:0}); x.n++; x.v+=g.valor; });
+  const ggArr = Object.entries(gg).sort((a,b)=>b[1].v-a[1].v); const totG = ggArr.reduce((s,x)=>s+x[1].v,0);
+  h += anCard('💸 En qué se va la plata (gastos por tipo)',
+    anBarras(ggArr.map(([l,x])=>({l, v:x.v, t:MILL(x.v)+' · '+PCT(x.v,totG), c:GRUPOS_UNICOS.includes(l)?'#8BA3BB':'#C9A84C'})), {lw:230})
+    +'<div style="font-size:10px;color:var(--muted);margin:6px 0 10px">Dorado: gasto recurrente · Azul gris: único o de inversión</div>'
+    +anTabla(['Tipo de gasto','Registros','Valor','% del total'], ggArr.map(([l,x])=>[escHtml(l), x.n, PES(x.v), PCT(x.v,totG)])));
+
+  // 7. Lavadores
+  const lav = {}; veh.forEach(o=>{ const n=o.concesero_nombre||'(sin lavador)'; const x=lav[n]||(lav[n]={n,veh:0,v:0,dias:new Set()}); x.veh++; x.v+=o.total||0; x.dias.add(o.fecha); });
+  const lavArr = Object.values(lav).sort((a,b)=>b.v-a.v);
+  h += anCard('🧑‍🔧 Equipo de lavadores — los 10 que más ingresos generaron',
+    anBarras(lavArr.slice(0,10).map(x=>({l:x.n, v:x.v, t:MILL(x.v)+' · '+x.veh+' veh · '+(x.veh/x.dias.size).toFixed(1)+'/día'})), {lw:190}));
+
+  // 8. Cartera (foto de hoy)
+  const edad = o => Math.round((hoyD - new Date(o.fecha+'T12:00:00'))/864e5);
+  const rg = [['0-30 días',0,0],['31-60 días',0,0],['Más de 60 días',0,0]];
+  pend.forEach(o=>{ const e=edad(o), i=e<=30?0:e<=60?1:2; rg[i][1]++; rg[i][2]+=o.total||0; });
+  const pe = {}; pend.forEach(o=>{ const n=o.empresa_nombre||'Particulares (sin empresa)'; const x=pe[n]||(pe[n]={n:0,v:0}); x.n++; x.v+=o.total||0; });
+  const peArr = Object.entries(pe).sort((a,b)=>b[1].v-a[1].v).slice(0,10);
+  h += anCard('🧾 Plata sin cobrar (foto de hoy, de todos los años)',
+    '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px"><div>'
+    +anTabla(['Antigüedad','Órdenes','Valor'], rg.map(r=>[r[0], r[1], PES(r[2])]))+'</div><div>'
+    +anTabla(['Quién debe','Órdenes','Valor'], peArr.map(([n,x])=>[escHtml(n), x.n, PES(x.v)]))+'</div></div>',
+    'Órdenes abiertas de días anteriores: '+abiertasViejas.length+' por '+PES(abiertasViejas.reduce((s,o)=>s+(o.total||0),0))+' (se dejan como están).');
+
+  // 9. Alertas automáticas
+  const al = [];
+  const mk = Object.keys(meses).sort();
+  if(mk.length>=4){
+    const ins = {}; gastos.filter(g=>g.grupo==='Insumos de lavado y detailing').forEach(g=>{ const k=g.fecha.slice(0,7); ins[k]=(ins[k]||0)+g.valor; });
+    const ult = mk.slice(-2), ant = mk.slice(-5,-2);
+    const vu = ult.reduce((s,k)=>s+meses[k].veh,0), va = ant.reduce((s,k)=>s+meses[k].veh,0);
+    const pu = vu ? ult.reduce((s,k)=>s+(ins[k]||0),0)/vu : 0, pa = va ? ant.reduce((s,k)=>s+(ins[k]||0),0)/va : 0;
+    if(pa && pu>pa*1.2) al.push(['Los insumos por vehículo subieron','En '+ult.map(nomMes).join('–')+' se gastaron '+PES(pu)+' de insumos por vehículo, frente a '+PES(pa)+' en los 3 meses anteriores ('+Math.round(100*(pu/pa-1))+' % más). Conviene revisar proveedores y precios.']);
+  }
+  const dwOrden = dwv.filter(x=>x.v>0).sort((a,b)=>a.v-b.v);
+  if(dwOrden.length>=4){ const media = dwv.reduce((s,x)=>s+x.v,0)/dwv.filter(x=>x.v>0).length;
+    const flojos = dwOrden.filter(x=>x.v<media*0.85).map(x=>x.l);
+    if(flojos.length) al.push(['Días flojos: '+flojos.join(' y '),'Entran menos vehículos que el promedio ('+media.toFixed(0)+' por día). Es el mejor momento para una promoción.']); }
+  if(rg[2][1]) al.push(['Cobros de más de 60 días', rg[2][1]+' órdenes por '+PES(rg[2][2])+' llevan más de 60 días sin cobrarse.']);
+  if(abiertasViejas.length) al.push(['Órdenes abiertas de días anteriores', abiertasViejas.length+' órdenes ('+PES(abiertasViejas.reduce((s,o)=>s+(o.total||0),0))+') siguen "abiertas". Probablemente ya se pagaron o se anularon y nunca se cerraron.']);
+  const sinCobro = veh.filter(o=>o.estado==='sin_cobro');
+  if(sinCobro.length) al.push(['Lavadas sin cobro', sinCobro.length+' lavadas ('+PES(sinCobro.reduce((s,o)=>s+(o.total||0),0))+') marcadas sin cobro. Conviene anotar siempre el motivo.']);
+  const otros = gg['Otros / sin clasificar'];
+  if(otros && totG && otros.v/totG>0.1) al.push(['Demasiado en "Otros gastos"', 'Hay '+otros.n+' gastos ('+PES(otros.v)+', '+PCT(otros.v,totG)+') sin categoría clara. Usa las categorías fijas al registrar para que el análisis sea preciso.']);
+  const tel = veh.filter(o=>String(o.cliente_tel||'').length>6).length;
+  if(veh.length && tel/veh.length<0.2) al.push(['Casi nadie deja teléfono', 'Solo '+PCT(tel,veh.length)+' de las órdenes tiene teléfono. Pedirlo permite recordarles la próxima lavada por WhatsApp.']);
+  const pl = {}; veh.forEach(o=>{ if(o.placa){ const x=pl[o.placa]||(pl[o.placa]={n:0,v:0}); x.n++; x.v+=o.total||0; } });
+  const plArr = Object.values(pl), rep = plArr.filter(x=>x.n>=2), totPl = plArr.reduce((s,x)=>s+x.v,0);
+  if(plArr.length>50 && totPl) al.push(['Clientes que vuelven', fmt(rep.length)+' de '+fmt(plArr.length)+' placas ('+PCT(rep.length,plArr.length)+') volvieron al menos una vez y generan '+PCT(rep.reduce((s,x)=>s+x.v,0),totPl)+' de los ingresos.']);
+  if(lavArr.length>=8){ const tl = lavArr.reduce((s,x)=>s+x.v,0), t4 = lavArr.slice(0,4).reduce((s,x)=>s+x.v,0);
+    al.push(['Dependencia de pocos lavadores','Los 4 que más generan hacen el '+PCT(t4,tl)+' de los ingresos de '+lavArr.length+' lavadores.']); }
+  const rec = gastos.filter(g=>!GRUPOS_UNICOS.includes(g.grupo)); const ctrl = rec.filter(g=>['Insumos de lavado y detailing','Servicios públicos e internet','Mantenimiento de equipos','Otros / sin clasificar'].includes(g.grupo)).reduce((s,g)=>s+g.valor,0);
+  if(ks.length>=3 && ctrl){ const mensual = ctrl/Object.keys(meses).length; al.push(['Meta de ahorro realista','Los gastos controlables (insumos, servicios, mantenimiento y otros) son unos '+MILL(mensual)+' al mes. Bajarlos entre 10 % y 15 % ahorra de '+MILL(mensual*0.10)+' a '+MILL(mensual*0.15)+' al mes.']); }
+  h += anCard('💡 Alertas y oportunidades (se calculan solas)', al.length?'<ul style="margin:0;padding-left:18px;font-size:12px;line-height:1.6">'+al.map(a=>'<li><b>'+escHtml(a[0])+'.</b> '+escHtml(a[1])+'</li>').join('')+'</ul>':'<span style="color:var(--muted);font-size:12px">Sin alertas por ahora.</span>',
+    'Son reglas automáticas sobre tus datos, no consejos de un experto: sirven para saber dónde mirar.');
+
+  root.innerHTML = '<div style="font-family:Georgia,serif;color:var(--gold);font-size:15px;font-weight:700;margin-bottom:10px">'+etiqueta+'</div>'+h;
+}
+
+function analisisPDF(){
+  const root = document.getElementById('an-root'); if(!root || !root.children.length) return;
+  const w = window.open('','_blank','width=1000,height=800');
+  if(!w){ showToast('El navegador bloqueó la ventana. Permite ventanas emergentes para este sitio.',true); return; }
+  w.document.write('<!DOCTYPE html><html lang="es" translate="no"><head><meta charset="utf-8"><title>Análisis '+(anAnio==='todos'?'acumulado':anAnio)+' - Lava Autos Full Car</title><style>'
+    +'body{font-family:Arial,sans-serif;padding:14px;color:#111;background:#fff;font-size:12px}*{box-sizing:border-box}'
+    +'body *:not(.an-bar){background:transparent!important;color:#111!important;border-color:#999!important}'
+    +'.card{border:1px solid #bbb;border-radius:8px;padding:10px;margin-bottom:10px;page-break-inside:avoid}.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}'
+    +'.kpi{border:1px solid #bbb;border-left:3px solid #C9A84C;padding:8px}.kpi-l{font-size:9px;text-transform:uppercase}.kpi-v{font-size:16px;font-weight:700}.kpi-s{font-size:9px}'
+    +'table{width:100%;border-collapse:collapse;font-size:10px}th,td{border:1px solid #ccc;padding:3px 5px;text-align:right}th:first-child,td:first-child{text-align:left}'
+    +'.card-tg{font-weight:700;font-size:13px}@page{size:A4;margin:8mm}</style></head><body>'
+    +'<h2 style="margin:0 0 4px">LAVA AUTOS FULL CAR · by AMJ Motors</h2><div style="margin-bottom:10px;font-size:11px">Análisis financiero · generado el '+today()+'</div>'
+    +root.innerHTML+'<script>window.onload=function(){window.print();}<\/script></body></html>');
+  w.document.close();
+}
+
 // ── CONCESEROS DASH ───────────────────────────────────────────────────────────
 async function loadDashConceseros(){
   if(!dashMes) return;
@@ -4579,6 +4880,7 @@ async function loadConcsLista(){
         <td style="display:flex;gap:5px">
           <button class="btn btn-p" style="padding:3px 8px;font-size:10px" onclick="abrirEditConc(${c.id},'${c.nombre}','${c.fecha_nacimiento||''}',${c.aplica_patio_libre?'true':'false'})">✏️</button>
           <button class="btn btn-g" style="padding:3px 8px;font-size:10px" onclick="toggleConc(${c.id},${c.activo})">${c.activo?'Desactivar':'Activar'}</button>
+          ${c.activo?'':`<button class="btn btn-g" style="padding:3px 8px;font-size:10px;color:#FCA5A5;border-color:rgba(248,113,113,.4)" title="Eliminar definitivamente" onclick="eliminarConc(${c.id},'${String(c.nombre).replace(/'/g,"\\'")}')">🗑️</button>`}
         </td>
       </tr>`;
     }).join('');
@@ -4661,6 +4963,17 @@ async function toggleConc(id,activo){
     conceseros=await api('conceseros?activo=eq.true&order=nombre');
     showToast('Actualizado');loadConcsLista();
   }catch(e){showToast('Error',true);}
+}
+
+async function eliminarConc(id,nombre){
+  if(!confirm('¿Eliminar a '+nombre+' definitivamente?\n\nSus lavadas anteriores NO se borran: seguirán apareciendo con su nombre en los reportes. Solo desaparece de la lista de concesores.')) return;
+  try{
+    await api('conceseros?id=eq.'+id,'DELETE');
+    conceseros=await api('conceseros?activo=eq.true&order=nombre');
+    showToast('Concesero eliminado'); loadConcsLista();
+  }catch(e){
+    showToast('No se pudo eliminar (tiene registros ligados). Se deja como inactivo.',true);
+  }
 }
 
 // ── CUMPLEAÑOS ────────────────────────────────────────────────────────────────
@@ -6061,16 +6374,18 @@ async function loadSaldos(){
     const end   = mes+'-'+String(lastDay).padStart(2,'0');
 
     // ── Saldo inicial ─────────────────────────────────────────────────────────
-    let salInitCaja=0, salInitBanco=0;
+    let salInitCaja=0, salInitBanco=0, salInitFecha='2026-08-08';
     try{
       const inits = await api("gastos?categoria=eq.🏦 Saldo inicial&order=fecha.desc&limit=2");
       inits.forEach(g=>{
+        if(g.fecha) salInitFecha = g.fecha;
         if(g.descripcion.includes('caja'))  salInitCaja  = g.valor;
         if(g.descripcion.includes('banco')) salInitBanco = g.valor;
       });
       const el = document.getElementById('sal-init-actual');
       if(el && inits.length){
-        el.textContent = 'Saldo inicial registrado: Caja $'+fmt(salInitCaja)+' · Banco $'+fmt(salInitBanco);
+        el.textContent = 'Saldo inicial registrado: Caja $'+fmt(salInitCaja)+' · Banco $'+fmt(salInitBanco)+' · desde el '+salInitFecha;
+        const fi=document.getElementById('sal-init-fecha'); if(fi) fi.value=salInitFecha;
         document.getElementById('sal-init-caja').value  = salInitCaja;
         document.getElementById('sal-init-banco').value = salInitBanco;
       }
@@ -6087,7 +6402,7 @@ async function loadSaldos(){
     // ── Cuenta simple desde la fecha del saldo inicial hasta hoy ──────────────
     // (mismas reglas que el Cierre y el Libro del mes: la plata cuenta el día que
     // entra, los lavadores se pagan en efectivo, el QR queda en la cuenta)
-    const fechaInicial = '2026-08-08'; // fecha desde la que empieza a acumular
+    const fechaInicial = salInitFecha; // fecha del saldo inicial: desde ahí acumula (al cambiarla, la cuenta arranca en ceros)
     const {dias} = await cuentaPorDia(fechaInicial, today());
 
     // ── Resumen del mes actual ────────────────────────────────────────────────
@@ -6193,7 +6508,7 @@ async function guardarSaldoInicial(){
   if(!caja && !banco){ showToast('Ingresa al menos un saldo', true); return; }
   try{
     // Save as gastos with special category
-    const fecha = today();
+    const fecha = document.getElementById('sal-init-fecha')?.value || today();
     // Delete existing saldo inicial entries first
     await api("gastos?categoria=eq.🏦 Saldo inicial", 'DELETE');
     // Insert new ones
