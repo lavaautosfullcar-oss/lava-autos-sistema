@@ -897,6 +897,7 @@ td{padding:8px 10px;border-top:1px solid var(--border);font-size:12px;vertical-a
             <div class="kpi-s">Caja + Banco</div>
           </div>
         </div>
+        <div id="sal-detalle"></div>
 
         <!-- Detalle del mes actual -->
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px">
@@ -3721,7 +3722,7 @@ async function borrarDetailing(id){
 }
 
 // ── DASHBOARD ─────────────────────────────────────────────────────────────────
-let dashMes=null;
+let dashMes=null, dashAnio=null;
 let currentDashTab='resumen';
 
 function showDashTab(tab, btn){
@@ -3765,15 +3766,25 @@ async function loadDashMeses(){
     // los meses con datos. Antes tenía limit=1000 y solo alcanzaba a ver las
     // últimas 1000 órdenes, así que los meses más viejos (agosto) desaparecían.
     const ords=await api('ordenes?select=fecha&order=fecha.desc');
-    const meses=[...new Set(ords.map(o=>o.fecha.slice(0,7)))].sort().reverse();
-    if(!dashMes) dashMes=meses[0];
-    document.getElementById('mes-btns').innerHTML=meses.map(m=>{
-      const[y,mo]=m.split('-');
-      return '<button class="btn '+(m===dashMes?'btn-p':'btn-g')+'" onclick="setDashMes(this.dataset.mes,this)" data-mes="'+m+'">'+MES[parseInt(mo)-1]+' '+y+'</button>';
-    }).join('');
+    const todosMeses=[...new Set(ords.map(o=>o.fecha.slice(0,7)))];
+    const mesHoy=today().slice(0,7);
+    if(!todosMeses.includes(mesHoy)) todosMeses.push(mesHoy);   // el mes en curso siempre aparece, aunque aún no haya lavadas
+    const anios=[...new Set(todosMeses.map(m=>m.slice(0,4)))].sort().reverse();
+    if(!dashAnio) dashAnio = (dashMes? dashMes.slice(0,4) : mesHoy.slice(0,4));
+    if(!anios.includes(dashAnio)) dashAnio = anios[0];
+    const meses=todosMeses.filter(m=>m.slice(0,4)===dashAnio).sort().reverse();
+    if(!dashMes || dashMes.slice(0,4)!==dashAnio) dashMes=meses[0];
+    const btnMes=m=>{ const[y,mo]=m.split('-');
+      return '<button class="btn '+(m===dashMes?'btn-p':'btn-g')+'" onclick="setDashMes(this.dataset.mes,this)" data-mes="'+m+'">'+MES[parseInt(mo)-1]+' '+y+'</button>'; };
+    // Los años que no son el que estás viendo quedan guardados detrás de UN botón cada uno
+    const btnAnio=a=>'<button class="btn btn-g" style="border-style:dashed" onclick="setDashAnio(\''+a+'\')" title="Ver los meses de '+a+'">'
+      +(a===mesHoy.slice(0,4)?'⬅ Volver a '+a:'📦 '+a)+'</button>';
+    document.getElementById('mes-btns').innerHTML=meses.map(btnMes).join('')+anios.filter(a=>a!==dashAnio).map(btnAnio).join('');
     loadDashTab(currentDashTab);
   }catch(e){}
 }
+
+function setDashAnio(a){ dashAnio=a; dashMes=null; loadDashMeses(); }
 
 async function setDashMes(btn, _unused){
   // Support both calling conventions
@@ -6396,14 +6407,68 @@ async function loadSaldos(){
     s('sal-caja',  '$'+fmt(salInitCaja));
     s('sal-banco', '$'+fmt(salInitBanco));
     s('sal-total', '$'+fmt(salInitCaja+salInitBanco));
-    s('sal-caja-sub',  'Saldo actual registrado');
-    s('sal-banco-sub', 'Saldo actual registrado');
+    s('sal-caja-sub',  'Saldo inicial registrado');
+    s('sal-banco-sub', 'Saldo inicial registrado');
 
     // ── Cuenta simple desde la fecha del saldo inicial hasta hoy ──────────────
     // (mismas reglas que el Cierre y el Libro del mes: la plata cuenta el día que
     // entra, los lavadores se pagan en efectivo, el QR queda en la cuenta)
     const fechaInicial = salInitFecha; // fecha del saldo inicial: desde ahí acumula (al cambiarla, la cuenta arranca en ceros)
     const {dias} = await cuentaPorDia(fechaInicial, today());
+
+    // ── Cuánto DEBERÍA haber hoy en efectivo y en la cuenta ──────────────────
+    // Saldo inicial + lo que ha entrado − lo que ha salido desde la fecha de inicio.
+    // Efectivo: cobros en efectivo − pago a lavadores + detailing y productos en efectivo
+    //           − gastos en efectivo − compras de productos − propinas entregadas.
+    // Cuenta:   cobros por QR + detailing y productos por QR + propinas recibidas por QR
+    //           − gastos pagados por QR.
+    try{
+      const q = (t,path) => api(path).catch(()=>[]);
+      const [propsRec, propsEnt, invs] = await Promise.all([
+        q('p','propinas?fecha=gte.'+fechaInicial),
+        q('p','propinas?entregada=eq.true&fecha_entrega=gte.'+fechaInicial),
+        q('i','inversiones?fecha=gte.'+fechaInicial)
+      ]);
+      const sm = f => dias.reduce((a,d)=>a+(f(d)||0),0);
+      const entraEf = sm(d=>d.ef+d.efAnt) + sm(d=>d.detEfNeto) + sm(d=>d.prodCaja);
+      const saleEf  = sm(d=>d.mitad) + sm(d=>d.gastosEf) + sm(d=>d.prodCompras)
+                    + propsEnt.reduce((a,x)=>a+(x.valor||0),0)
+                    + invs.filter(x=>x.forma_pago!=='qr').reduce((a,x)=>a+(x.valor||0),0);
+      const entraQr = sm(d=>d.qr+d.qrAnt) + sm(d=>d.detQrNeto) + sm(d=>d.prodBanco)
+                    + propsRec.reduce((a,x)=>a+(x.valor||0),0);
+      const saleQr  = sm(d=>d.gastosQr) + invs.filter(x=>x.forma_pago==='qr').reduce((a,x)=>a+(x.valor||0),0);
+      const cajaEsp = salInitCaja + entraEf - saleEf, bancoEsp = salInitBanco + entraQr - saleQr;
+      const propPend = propsRec.filter(x=>!x.entregada).reduce((a,x)=>a+(x.valor||0),0);
+      s('sal-caja',  '$'+fmt(cajaEsp));
+      s('sal-banco', '$'+fmt(bancoEsp));
+      s('sal-total', '$'+fmt(cajaEsp+bancoEsp));
+      s('sal-caja-sub',  'Lo que debería haber en efectivo');
+      s('sal-banco-sub', 'Lo que debería haber en la cuenta');
+      const fila=(l,v,neg)=>'<div style="display:flex;justify-content:space-between;padding:3px 0;font-size:12px"><span style="color:var(--muted)">'+l+'</span><span>'+(neg?'− ':'')+'$'+fmt(v)+'</span></div>';
+      const det=document.getElementById('sal-detalle');
+      if(det) det.innerHTML='<div class="card"><div class="card-t"><span class="card-tg">🧮 Cómo se calcula (desde el '+fechaInicial+')</span></div>'
+        +'<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:18px"><div>'
+        +'<div style="font-weight:700;margin-bottom:4px;color:#6EE7B7">💵 Efectivo</div>'
+        +fila('Saldo inicial en caja',salInitCaja)+fila('+ Cobros en efectivo',sm(d=>d.ef+d.efAnt))
+        +fila('+ Detailing y productos en efectivo',sm(d=>d.detEfNeto)+sm(d=>d.prodCaja))
+        +fila('− Pago a lavadores (50 %, 100 % en patio libre)',sm(d=>d.mitad),true)
+        +fila('− Gastos pagados en efectivo',sm(d=>d.gastosEf),true)
+        +(sm(d=>d.prodCompras)?fila('− Compras de productos',sm(d=>d.prodCompras),true):'')
+        +fila('− Propinas entregadas',propsEnt.reduce((a,x)=>a+(x.valor||0),0),true)
+        +(invs.filter(x=>x.forma_pago!=='qr').length?fila('− Inversiones en efectivo',invs.filter(x=>x.forma_pago!=='qr').reduce((a,x)=>a+(x.valor||0),0),true):'')
+        +'<div style="border-top:1px solid var(--border);margin-top:4px;padding-top:4px;font-weight:800;display:flex;justify-content:space-between"><span>Debería haber</span><span>$'+fmt(cajaEsp)+'</span></div>'
+        +'</div><div>'
+        +'<div style="font-weight:700;margin-bottom:4px;color:#C4B5FD">🏦 Cuenta (QR / banco)</div>'
+        +fila('Saldo inicial en banco',salInitBanco)+fila('+ Cobros por QR',sm(d=>d.qr+d.qrAnt))
+        +fila('+ Detailing y productos por QR',sm(d=>d.detQrNeto)+sm(d=>d.prodBanco))
+        +fila('+ Propinas recibidas por QR',propsRec.reduce((a,x)=>a+(x.valor||0),0))
+        +fila('− Gastos pagados por QR',sm(d=>d.gastosQr),true)
+        +(invs.filter(x=>x.forma_pago==='qr').length?fila('− Inversiones por QR',invs.filter(x=>x.forma_pago==='qr').reduce((a,x)=>a+(x.valor||0),0),true):'')
+        +'<div style="border-top:1px solid var(--border);margin-top:4px;padding-top:4px;font-weight:800;display:flex;justify-content:space-between"><span>Debería haber</span><span>$'+fmt(bancoEsp)+'</span></div>'
+        +(propPend?'<div style="font-size:11px;color:#FDBA74;margin-top:6px">De ese total, $'+fmt(propPend)+' son propinas por entregar a los lavadores.</div>':'')
+        +'</div></div>'
+        +'<div style="font-size:11px;color:var(--muted);margin-top:10px">Compáralo con lo que realmente hay: si no coincide, falta registrar algún gasto, cobro o retiro. Los retiros de los socios deben registrarse como gasto para que cuadre.</div></div>';
+    }catch(e){ console.warn('saldo esperado:', e.message); }
 
     // ── Resumen del mes actual ────────────────────────────────────────────────
     const delMes = dias.filter(d=>d.fecha.slice(0,7)===mes);
