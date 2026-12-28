@@ -1,7 +1,9 @@
 <!DOCTYPE html>
-<html lang="es">
+<html lang="es" translate="no" class="notranslate">
 <head>
 <meta charset="UTF-8"/>
+<meta name="google" content="notranslate"/>
+<meta http-equiv="Content-Language" content="es"/>
 <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
 <title>Lava Autos Full Car — Sistema</title>
 <style>
@@ -675,7 +677,7 @@ td{padding:8px 10px;border-top:1px solid var(--border);font-size:12px;vertical-a
           <div class="card">
             <div class="card-t">
               <span class="card-tg">✦ Ingresos día a día</span>
-              <span style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn btn-g" style="padding:4px 12px;font-size:11px" onclick="resumenAnualPDF()">📄 Resumen anual (PDF)</button><button class="btn btn-g" style="padding:4px 12px;font-size:11px" onclick="exportarExcel()">⬇️ Exportar Excel</button></span>
+              <span style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn btn-g" style="padding:4px 12px;font-size:11px" onclick="exportarDatosAnio()">🗂️ Datos del año (para análisis)</button><button class="btn btn-g" style="padding:4px 12px;font-size:11px" onclick="resumenAnualPDF()">📄 Resumen anual (PDF)</button><button class="btn btn-g" style="padding:4px 12px;font-size:11px" onclick="exportarExcel()">⬇️ Exportar Excel</button></span>
             </div>
             <div class="tbl-wrap">
               <table id="fin-tabla-ingresos">
@@ -4181,6 +4183,40 @@ async function loadDashFinanzas(){
     console.error('Error finanzas:', e.message);
     showToast('Error finanzas: '+e.message,true);
   }
+}
+
+// ── DATOS DEL AÑO (para análisis) ─────────────────────────────────────────────
+// Baja UN archivo con todo el año (órdenes, servicios, gastos, detailing, productos,
+// propinas, compras y empresas) para analizarlo fuera del sistema.
+async function exportarDatosAnio(){
+  const anio = (dashMes||today().slice(0,7)).slice(0,4);
+  showToast('Reuniendo los datos de '+anio+'… puede tardar un momento');
+  try{
+    const r = f => 'fecha=gte.'+anio+'-01-01&fecha=lte.'+anio+'-12-31&order='+f;
+    const q = (t,path) => api(path).catch(e=>{ console.warn(t, e.message); return []; });
+    const [ordenes, gastos, detailing, ventas, compras, propinas, empresas, conc, pagosEmp] = await Promise.all([
+      q('ordenes','ordenes?'+r('fecha.asc')),
+      q('gastos','gastos?'+r('fecha.asc')),
+      q('detailing','detailing?'+r('fecha.asc')),
+      q('ventas_productos','ventas_productos?'+r('fecha.asc')),
+      q('compras_productos','compras_productos?'+r('fecha.asc')),
+      q('propinas','propinas?'+r('fecha.asc')),
+      q('empresas','empresas'),
+      q('conceseros','conceseros'),
+      q('pagos_empresa','pagos_empresa?fecha_pago=gte.'+anio+'-01-01&fecha_pago=lte.'+anio+'-12-31')
+    ]);
+    const ids = new Set(ordenes.map(o=>o.id));
+    const todosServ = await q('orden_servicios','orden_servicios');
+    const orden_servicios = todosServ.filter(x=>ids.has(x.orden_id));
+    const pat = await q('patio_libre','patio_libre');
+    const datos = {anio, generado:today(), ordenes, orden_servicios, gastos, detailing, ventas_productos:ventas, compras_productos:compras,
+                   propinas, empresas, conceseros:conc, pagos_empresa:pagosEmp, patio_libre:pat};
+    const blob = new Blob([JSON.stringify(datos)],{type:'application/json'});
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'lavaautos-datos-'+anio+'.json';
+    document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    setTimeout(()=>URL.revokeObjectURL(a.href), 2000);
+    showToast('Listo: '+ordenes.length+' órdenes, '+gastos.length+' gastos ✅');
+  }catch(e){ showToast('Error reuniendo los datos: '+e.message,true); }
 }
 
 // ── RESUMEN ANUAL (PDF) ───────────────────────────────────────────────────────
