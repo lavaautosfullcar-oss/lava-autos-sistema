@@ -185,6 +185,7 @@ td{padding:8px 10px;border-top:1px solid var(--border);font-size:12px;vertical-a
       <div class="ni" onclick="go('productos',this)" id="nav-productos"><span class="ni-ico">🛒</span>Productos</div>
       <div class="ni" onclick="go('inventario',this)" id="nav-inventario"><span class="ni-ico">📦</span>Inventario</div>
       <div class="ni" onclick="go('propinas',this)" id="nav-propinas"><span class="ni-ico">🎁</span>Propinas</div>
+      <div class="ni" onclick="go('fila',this)" id="nav-fila"><span class="ni-ico">🚦</span>Fila de espera <span id="fila-badge" style="display:none;background:var(--gold);color:#000;border-radius:10px;padding:0 7px;font-size:10px;font-weight:800;margin-left:4px"></span></div>
       <div class="ni" onclick="go('turnos',this)" id="nav-turnos"><span class="ni-ico">🎫</span>Turnos</div>
       <div class="ni hidden" onclick="go('detailing',this)" id="nav-detailing"><span class="ni-ico">✨</span>Detailing</div>
       <div class="ni hidden" onclick="go('cierre',this)" id="nav-cierre"><span class="ni-ico">💰</span>Cierre del día</div>
@@ -481,6 +482,15 @@ td{padding:8px 10px;border-top:1px solid var(--border);font-size:12px;vertical-a
             </div>
           </div>
         </div>
+      </div>
+
+      <!-- FILA DE ESPERA -->
+      <div id="s-fila" class="screen">
+        <div class="row">
+          <div><div class="page-title">🚦 Fila de espera</div><div class="page-sub">Carros que llegaron y esperan su turno: aquí queda anotada la lavada para que no se olvide</div></div>
+          <button class="btn btn-p" onclick="abrirModalFila()">+ Anotar carro</button>
+        </div>
+        <div id="fila-lista"></div>
       </div>
 
       <!-- TURNOS -->
@@ -1219,6 +1229,7 @@ td{padding:8px 10px;border-top:1px solid var(--border);font-size:12px;vertical-a
 <div class="bottom-nav" id="bottom-nav">
   <div class="bn-items">
     <div class="bn-item on" onclick="goMobile('ordenes',this)" id="bn-ordenes"><div class="bn-ico">🧾</div><div class="bn-label">Operación</div></div>
+    <div class="bn-item" onclick="goMobile('fila',this)" id="bn-fila"><div class="bn-ico">🚦</div><div class="bn-label">Fila</div></div>
     <div class="bn-item" onclick="goMobile('planilla',this)" id="bn-planilla"><div class="bn-ico">📋</div><div class="bn-label">Planilla</div></div>
     <div class="bn-item hidden" onclick="goMobile('cierre',this)" id="bn-cierre"><div class="bn-ico">💰</div><div class="bn-label">Cierre</div></div>
     <div class="bn-item hidden" onclick="goMobile('gastos',this)" id="bn-gastos"><div class="bn-ico">📋</div><div class="bn-label">Gastos</div></div>
@@ -1231,10 +1242,10 @@ td{padding:8px 10px;border-top:1px solid var(--border);font-size:12px;vertical-a
 <!-- Nueva Orden -->
 <div id="modal-orden" class="modal-bg" style="display:none">
 <div class="modal">
-  <div class="modal-title">🧾 Nueva orden de servicio</div>
+  <div class="modal-title" id="ord-modal-title">🧾 Nueva orden de servicio</div>
   <input type="hidden" autocomplete="false"/>
   <div class="form-grid" style="grid-template-columns:1fr 1fr">
-    <div class="field"><label>Concesor</label><select id="ord-conc"></select></div>
+    <div class="field" id="ord-conc-field"><label>Concesor</label><select id="ord-conc"></select></div>
     <div class="field"><label>Placa</label><input type="text" id="ord-placa" placeholder="ABC 123" autocomplete="off" oninput="this.value=this.value.toUpperCase()"/></div>
   </div>
   <div class="field"><label>Tipo de vehículo</label>
@@ -1284,9 +1295,10 @@ td{padding:8px 10px;border-top:1px solid var(--border);font-size:12px;vertical-a
       <div class="field"><label>Teléfono (opcional)</label><input type="text" id="ord-cli-tel" placeholder="+57 300 000 0000"/></div>
     </div>
   </div>
+  <div class="field" id="ord-fila-extra" style="display:none"><label>⏱️ Minutos de espera que se le dijeron al cliente</label><input type="number" id="ord-fila-min" placeholder="Ej: 40" min="0"/></div>
   <div class="field"><label>Observaciones (opcional)</label><textarea id="ord-obs" rows="2" placeholder="Notas..."></textarea></div>
   <div style="display:flex;gap:8px;margin-top:4px">
-    <button class="btn btn-p" style="flex:1;padding:10px" onclick="guardarOrden()">✅ Crear orden</button>
+    <button class="btn btn-p" style="flex:1;padding:10px" id="ord-btn-guardar" onclick="guardarOrden()">✅ Crear orden</button>
     <button class="btn btn-g" onclick="cerrarModal('modal-orden')">Cancelar</button>
   </div>
 </div>
@@ -2130,6 +2142,7 @@ function go(s,el){
   else if(s==='propinas') loadPropinas();
   else if(s==='productos') selProdModo('hoy');
   else if(s==='turnos') loadTurnos();
+  else if(s==='fila') loadFila();
   else if(s==='empresas') loadEmpresas();
   else if(s==='empresa-detalle') loadEmpresaDetalle();
   else if(s==='pendientes') loadPendientes();
@@ -2162,7 +2175,7 @@ async function initApp(){
     servicios=dbSvcs.length>0?dbSvcs:SERVICIOS_ALL;
     try{ empresas=await api('empresas?activo=eq.true&order=nombre'); }catch{}
     cargarCatalogo();
-    loadOrdenes();
+    loadOrdenes(); cargarBadgeFila();
     checkBday();
     if(currentUser.rol==='dueno') loadDashMeses();
   }catch(e){showToast('Error conectando: '+e.message,true);}
@@ -2291,6 +2304,7 @@ function updateKpis(ords){
 
 // ── NUEVA ORDEN ───────────────────────────────────────────────────────────────
 async function abrirModalOrden(){
+  modoFila=false; filaAsignando=null; modalOrdenModo('orden');
   // Reload conceseros if empty
   if(!conceseros.length){
     try{ conceseros=await api('conceseros?activo=eq.true&order=nombre'); }catch{}
@@ -2391,6 +2405,7 @@ function toggleEditCliente(){
 }
 
 async function guardarOrden(){
+  if(modoFila) return guardarEnFila();
   const placa=document.getElementById('ord-placa').value.trim();
   const concSel=document.getElementById('ord-conc');
   const concId=parseInt(concSel.value);
@@ -2442,6 +2457,10 @@ async function guardarOrden(){
     const ordId=Array.isArray(ord)?ord[0].id:ord.id;
     for(const s of selectedSvcs){
       await api('orden_servicios','POST',{orden_id:ordId,servicio_nombre:s.nombre,cantidad:1,valor_unit:s.precio,subtotal:s.precio});
+    }
+    if(filaAsignando){
+      try{ await api('fila_espera?id=eq.'+filaAsignando,'PATCH',{estado:'asignado', orden_numero:nextNum}); }catch(e){ console.warn('fila:',e.message); }
+      filaAsignando=null; cargarBadgeFila();
     }
     cerrarModal('modal-orden');
     showToast('Orden #'+nextNum+' creada ✅');
@@ -4621,6 +4640,107 @@ function analisisPDF(){
     +'<h2 style="margin:0 0 4px">LAVA AUTOS FULL CAR · by AMJ Motors</h2><div style="margin-bottom:10px;font-size:11px">Análisis financiero · generado el '+today()+'</div>'
     +root.innerHTML+'<script>window.onload=function(){window.print();}<\/script></body></html>');
   w.document.close();
+}
+
+// ── FILA DE ESPERA ───────────────────────────────────────────────────────────
+// Carros que llegaron y esperan su turno. Se anota placa + lavada + minutos de espera
+// prometidos; cuando hay lavador libre se toca "Asignar" y se crea la orden ya armada.
+let modoFila=false, filaAsignando=null, filaTimer=null;
+
+function modalOrdenModo(modo){
+  const t=document.getElementById('ord-modal-title'), b=document.getElementById('ord-btn-guardar');
+  const cf=document.getElementById('ord-conc-field'), ex=document.getElementById('ord-fila-extra');
+  if(!t) return;
+  if(modo==='fila'){ t.textContent='🚦 Anotar carro en la fila'; b.textContent='✅ Anotar en la fila'; cf.style.display='none'; ex.style.display='block'; }
+  else if(modo==='asignar'){ t.textContent='👷 Asignar a un lavador'; b.textContent='✅ Crear orden'; cf.style.display=''; ex.style.display='none'; }
+  else { t.textContent='🧾 Nueva orden de servicio'; b.textContent='✅ Crear orden'; cf.style.display=''; ex.style.display='none'; }
+}
+
+async function abrirModalFila(){
+  await abrirModalOrden();
+  modoFila=true; filaAsignando=null; modalOrdenModo('fila');
+  document.getElementById('ord-fila-min').value='';
+}
+
+async function guardarEnFila(){
+  const placa=document.getElementById('ord-placa').value.trim();
+  if(!placa){ showToast('Ingresa la placa',true); return; }
+  if(!selectedSvcs.length){ showToast('Agrega al menos un servicio (la lavada que pidió)',true); return; }
+  try{
+    const ya=await api('fila_espera?fecha=eq.'+today()+'&placa=eq.'+encodeURIComponent(placa)+'&estado=eq.esperando');
+    if(ya.length && !confirm('⚠️ La placa '+placa+' ya está en la fila. ¿Anotarla de nuevo?')) return;
+    const min=parseInt(document.getElementById('ord-fila-min').value)||null;
+    await api('fila_espera','POST',{fecha:today(), placa, servicios:selectedSvcs.map(x=>({id:x.id,nombre:x.nombre,precio:x.precio})),
+      minutos_prometidos:min, hora_llegada:new Date().toISOString(), observaciones:document.getElementById('ord-obs').value||null});
+    modoFila=false; selectedSvcs=[];
+    cerrarModal('modal-orden'); showToast('🚦 '+placa+' anotado en la fila ✅');
+    loadFila();
+  }catch(e){
+    showToast(/fila_espera/i.test(e.message)?'Falta correr el SQL de la fila de espera (migracion_fila_espera.sql)':'Error: '+e.message,true);
+  }
+}
+
+async function cargarBadgeFila(){
+  try{
+    const f=await api('fila_espera?fecha=eq.'+today()+'&estado=eq.esperando&select=id');
+    const b=document.getElementById('fila-badge'); if(!b) return;
+    b.textContent=f.length; b.style.display=f.length?'inline-block':'none';
+    const bl=document.querySelector('#bn-fila .bn-label'); if(bl) bl.textContent=f.length?'Fila ('+f.length+')':'Fila';
+  }catch{}
+}
+
+async function loadFila(){
+  clearInterval(filaTimer);
+  const el=document.getElementById('fila-lista'); if(!el) return;
+  try{
+    const lista=await api('fila_espera?fecha=eq.'+today()+'&estado=eq.esperando&order=hora_llegada.asc');
+    const pintar=()=>{
+      const ahora=Date.now();
+      el.innerHTML = lista.length ? lista.map((f,i)=>{
+        const lleva=Math.max(0,Math.round((ahora-new Date(f.hora_llegada))/60000));
+        const prom=f.minutos_prometidos, pasado=prom!=null && lleva>prom;
+        const total=(f.servicios||[]).reduce((a,x)=>a+(x.precio||0),0);
+        const hora=new Date(f.hora_llegada).toLocaleTimeString('es-CO',{hour:'2-digit',minute:'2-digit',hour12:true});
+        return '<div class="card" style="border-left:4px solid '+(pasado?'#F87171':'var(--gold)')+'">'
+          +'<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap">'
+            +'<div><span style="font-weight:800;color:var(--gold);font-family:Georgia,serif;font-size:16px">#'+(i+1)+'</span> '
+              +'<span style="font-weight:800;font-size:20px;letter-spacing:1px">'+escHtml(f.placa)+'</span>'
+              +'<div style="font-size:11px;color:var(--muted);margin-top:2px">Llegó '+hora+' · lleva <b style="color:'+(pasado?'#FCA5A5':'var(--text)')+'">'+lleva+' min</b>'
+              +(prom!=null?' · se le dijo '+prom+' min'+(pasado?' <b style="color:#FCA5A5">(ya pasó)</b>':' · faltan '+(prom-lleva)):'')+'</div></div>'
+            +'<div style="display:flex;gap:6px"><button class="btn btn-p" onclick="asignarDeFila('+f.id+')">👷 Asignar</button>'
+              +'<button class="btn btn-g" style="color:#FCA5A5" onclick="quitarDeFila('+f.id+')" title="Se fue o canceló">✕ Quitar</button></div>'
+          +'</div>'
+          +'<div style="margin-top:8px;font-size:13px">'+(f.servicios||[]).map(x=>'• '+escHtml(x.nombre)).join('<br>')+'</div>'
+          +'<div style="margin-top:4px;font-size:12px;color:var(--gold);font-weight:700">Total $'+fmt(total)+'</div>'
+          +(f.observaciones?'<div style="margin-top:4px;font-size:11px;color:var(--muted)">📝 '+escHtml(f.observaciones)+'</div>':'')
+        +'</div>';
+      }).join('') : '<div class="card" style="text-align:center;color:var(--muted);padding:24px">No hay carros esperando. Toca "+ Anotar carro" cuando llegue uno que deba esperar.</div>';
+    };
+    pintar();
+    const b=document.getElementById('fila-badge'); if(b){ b.textContent=lista.length; b.style.display=lista.length?'inline-block':'none'; }
+    const bl=document.querySelector('#bn-fila .bn-label'); if(bl) bl.textContent=lista.length?'Fila ('+lista.length+')':'Fila';
+    filaTimer=setInterval(()=>{ if(document.getElementById('s-fila')?.classList.contains('on')) pintar(); else clearInterval(filaTimer); },30000);
+  }catch(e){
+    el.innerHTML='<div class="card" style="text-align:center;color:#FCA5A5;padding:20px">⚠️ Falta correr el SQL de la fila de espera en Supabase (migracion_fila_espera.sql).</div>';
+  }
+}
+
+async function asignarDeFila(id){
+  try{
+    const r=await api('fila_espera?id=eq.'+id); const f=r[0]; if(!f) return;
+    await abrirModalOrden();
+    modoFila=false; filaAsignando=id; modalOrdenModo('asignar');
+    document.getElementById('ord-placa').value=f.placa;
+    document.getElementById('ord-obs').value=f.observaciones||'';
+    selectedSvcs=(f.servicios||[]).map(x=>({id:x.id,nombre:x.nombre,precio:x.precio}));
+    renderSvcsAgregados();
+  }catch(e){ showToast('Error: '+e.message,true); }
+}
+
+async function quitarDeFila(id){
+  if(!confirm('¿Quitar este carro de la fila? (se fue o canceló)')) return;
+  try{ await api('fila_espera?id=eq.'+id,'PATCH',{estado:'cancelado'}); showToast('Quitado de la fila'); loadFila(); }
+  catch(e){ showToast('Error',true); }
 }
 
 // ── CONCESEROS DASH ───────────────────────────────────────────────────────────
